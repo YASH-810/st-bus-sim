@@ -13,9 +13,12 @@ function ground(h) {
   box(...AREA, -.4, 0); for (const b of BLOCKS) box(...b, -.3, 2.6); return [P, I];
 }
 
+// Started once and shared: a second start while the first is in use swaps its memory, and the page then hangs for good
+let ready; const recast = () => ready ??= Promise.all([import('recast-navigation'), import('recast-navigation/generators')]).then(async m => { await m[0].init(); return m; }).catch(e => { ready = null; throw e; });
+
 export class Stand {
   static async open(parent, h, n) {
-    const [R, { generateSoloNavMesh }] = await Promise.all([import('recast-navigation'), import('recast-navigation/generators')]); await R.init();
+    const [R, { generateSoloNavMesh }] = await recast();
     const cs = .1, ch = .1, { success, navMesh, error } = generateSoloNavMesh(...ground(h), { cs, ch, walkableRadius: 3, walkableHeight: 17, walkableClimb: 2, maxEdgeLen: 60, minRegionArea: 40 }); if (!success) throw new Error('No walking area: ' + error);
     return new Stand(parent, h, n, navMesh, new R.Crowd(navMesh, { maxAgents: n + 1, maxAgentRadius: .4 }), new R.NavMeshQuery(navMesh));
   }

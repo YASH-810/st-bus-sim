@@ -71,3 +71,8 @@ test('platform: people reach benches and windows, and never walk through pillars
   for (let x = -40; x < 60; x += 1.3) for (let z = -60; z < 60; z += 1.7) s.step(.02, { x, z }); // the player anywhere, on the platform or far from it
   s.close();
 });
+
+test('platform: two stands opened at the same moment share one Recast', async () => { // the menu's and the drive's, when a drive starts early; in its own process, as a hang cannot be stopped from inside
+  const code = `const { Stand } = await import('./src/stand.js'), { Group } = await import('three'); const [a, b] = await Promise.all([Stand.open(new Group(), 12, 8), Stand.open(new Group(), 12, 8)]); a.close(); for (let i = 0; i < 2000; i++) b.step(.05, null); for (const p of b.people) { const { x, z } = p.agent.position(); if (!(x > 12 && x < 20 && Math.abs(z) < 15)) throw new Error('lost at ' + x + ' ' + z); } console.log('fine');`;
+  const { spawnSync } = await import('node:child_process'), r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', timeout: 15e3 }); assert.equal(r.stdout.trim(), 'fine', r.stderr.slice(0, 400) || 'it hung');
+});
