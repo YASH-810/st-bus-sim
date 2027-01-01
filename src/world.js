@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { YARD } from './map.js';
+import { KERB, YARD } from './map.js';
+import { material as cloth, queue } from './person.js';
 import { Scenery, surfaces } from './look.js';
 
 const COVER = ['#a39a58', '#4c6631', '#84884a', '#a09a56', '#98a04c', '#a08d6e', '#a98c66', '#ddd', '#7d7a5c', '#6f8450'].map(c => new THREE.Color(c)), CROP = ['#7f9a3e', '#a8a24e', '#8a6f4a', '#b5a35a', '#6c8f3a', '#99804f', '#8fa348'].map(c => new THREE.Color(c));
@@ -262,11 +263,8 @@ export class World {
     const flat = new THREE.MeshLambertMaterial({ transparent: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, map: texture(128, 512, (g, w, h) => {
       g.strokeStyle = '#f2b61c'; g.lineWidth = 9; g.strokeRect(7, 7, w - 14, h - 14); g.fillStyle = '#f2b61c'; g.textAlign = 'center'; g.font = '700 62px "Nirmala UI","Noto Sans Devanagari",sans-serif'; g.fillText('बस', w / 2, 200); g.fillText('थांबा', w / 2, 300, w - 30);
     }, false) });
-    // People: four outfits built from simple round shapes. ponytail: no walking legs; add limbs if they are ever seen close up.
-    const folk = [['#f3f1ea', '#f7f5ee', '#7a4a30', 1], ['#c2347a', '#1d1714', '#8a5638', 0], ['#3f6fb0', '#1d1714', '#7a4a30', 0], ['#e08a1e', '#1d1714', '#93603f', 0]].map(([cloth, hair, skin, cap]) => mergeGeometries([
-      paint(new THREE.LatheGeometry([[.02, 0], [.2, .02], [.17, .5], [.2, .95], [.23, 1.28], [.15, 1.42], [.05, 1.46]].map(p => new THREE.Vector2(...p)), 10), cloth), paint(new THREE.CylinderGeometry(.05, .055, .12, 8).translate(0, 1.47, 0), skin),
-      paint(new THREE.SphereGeometry(.115, 10, 8).scale(1, 1.15, 1).translate(0, 1.61, 0), skin), paint(cap ? new THREE.CylinderGeometry(.1, .118, .1, 10).translate(0, 1.73, 0) : new THREE.SphereGeometry(.124, 10, 8).translate(0, 1.645, -.025), hair),
-      ...[1, -1].map(s => paint(new THREE.CylinderGeometry(.045, .04, .62, 6).rotateZ(s * .12).translate(s * .25, 1.02, .02), cloth)), box(.22, .26, .1, .3, .6, .05, '#4b3a2c')]));
+    // People: four outfits; those on the platform are in stand.js.
+    const folk = queue();
     this.walkers = []; this.stops = stops.map((st, n) => {
       const p = m.at(st.s), a = m.at(st.s - 5), b = m.at(st.s + 1), g = new THREE.Group(), end = m.yard(st.s) > .9 ? n ? -1 : 1 : 0, h = p.half + (end ? YARD : 0), X = h + 2.5; g.position.set(p.x, p.y, p.z); g.rotation.order = 'YXZ'; g.rotation.set(-Math.atan((b.y - a.y) / 6), p.heading, 0);
       if (end) this.standAt(st, g, h, p.half, end, mat); const parts = end ? [] : [box(3.1, .7, 13, h + 2.35, -.37, -3.5, '#a7a29a'), box(2.1, .12, 5.6, X, 2.75, -5, '#b9452f'), box(.14, 2.7, 5.2, X + .85, 1.33, -5, '#e6d9b8'), box(1.7, 2.7, .14, X + .1, 1.33, -7.55, '#e6d9b8'), box(.45, .1, 4, X + .5, .48, -5, '#6d6a66'), box(.35, .45, .12, X + .5, .22, -6.5, '#6d6a66'), box(.35, .45, .12, X + .5, .22, -3.5, '#6d6a66'), box(.1, 2.7, .1, X - .85, 1.33, -2.5, '#54585a'), box(.1, 2.7, .1, X - .85, 1.33, -7.5, '#54585a'), box(.08, 2.56, .08, h + 1.15, 1.27, 2.4, '#54585a')];
@@ -274,19 +272,19 @@ export class World {
       if (!end) for (const o of [new THREE.Mesh(mergeGeometries(parts), mat), new THREE.Mesh(mergeGeometries([new THREE.BoxGeometry(.08, .75, 3.4).translate(X - 1.06, 2.95, -5), new THREE.BoxGeometry(2, .44, .06).translate(h + 1.75, 2.75, 2.4)]), face)]) { o.castShadow = o.receiveShadow = true; g.add(o); }
       const P = [], U = [], I = []; for (let k = 0; k <= 7; k++) { const s = st.s - 11 + k * 13.5 / 7, q = m.at(s); const H = q.half + (end ? YARD * m.yard(s) : 0); for (const x of [H - .35, Math.max(.25, H - 3.9)]) { const e = m.at(s, x); P.push(e.x, e.y + .02, e.z); U.push(x > H - 1 ? 0 : 1, k / 7); } if (k < 7) { const i = k * 2; I.push(i, i + 1, i + 2, i + 1, i + 3, i + 2); } }
       const bay = mesh(P, I, { uv: [U, 2] }); bay.computeVertexNormals(); const bm = new THREE.Mesh(bay, flat); bm.receiveShadow = true; this.addSegment(bm, st.s);
-      const person = k => { const o = new THREE.Mesh(folk[(k * 7 + n * 3) % 4], mat); o.castShadow = true; o.scale.setScalar(.94 + (k * 5 % 4) * .03); g.add(o); return o; };
-      const queue = Array.from({ length: st.wait }, (_, k) => { const o = person(k); o.position.set(h + 1.3 + (k % 2) * .7, -.02, -1.9 - (k >> 1) * .8 - (k % 3) * .1); o.rotation.y = -1.57 + Math.sin(k * 9) * .5; return o; });
-      this.addSegment(g, st.s); return { g, queue, person, out: 0, h, s: st.s };
+      const person = k => { const who = folk[(k * 7 + n * 3) % 4], o = new THREE.Mesh(who.stand, cloth); o.userData.who = who; o.castShadow = true; o.scale.setScalar(.94 + (k * 5 % 4) * .03); g.add(o); return o; };
+      const queue = Array.from({ length: st.wait }, (_, k) => { const o = person(k); o.position.set(h + 1.3 + (k % 2) * .7, end ? KERB - .01 : -.02, -1.9 - (k >> 1) * .8 - (k % 3) * .1); o.rotation.y = -1.57 + Math.sin(k * 9) * .5; return o; });
+      this.addSegment(g, st.s); return { g, queue, person, out: 0, h, end, s: st.s };
     });
   }
   // ST bus stand in the stop's own axes: platform with a tin roof, office block, name board, platform numbers, benches, and two buses waiting.
   // `end` is 1 where the duty starts and -1 where it finishes; the parked buses stand on the side the bus does not use.
   standAt(st, g, h, half, end, mat) {
     const m = this.map, box = (w, hh, d, x, y, z, c) => paint(new THREE.BoxGeometry(w, hh, d).translate(x, y, z), c), P = [], U = [], I = [], rows = 16;
-    // Concrete yard from the road edge to the platform
-    for (let i = 0; i <= rows; i++) { const s = end > 0 ? i * 67 / rows : m.length - 67 + i * 67 / rows, r = m.at(s), out = r.half + Math.max(.02, m.room(s)) * (YARD + .9) + (m.yard(s) > .5 ? 8 : 0); for (const [x, u] of [[r.half - .15, 0], [out, 1]]) { const e = m.at(s, x); P.push(e.x, e.y + .012, e.z); U.push(u * 3, s / 5); } if (i) { const k = i * 2 - 2; I.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); } }
+    // Concrete yard from the road edge to the platform; its far edge stays under the platform, also where the road climbs
+    for (let i = 0; i <= rows; i++) { const s = end > 0 ? i * 67 / rows : m.length - 67 + i * 67 / rows, r = m.at(s), out = r.half + Math.max(.02, m.room(s)) * (YARD + .9) + (m.yard(s) > .5 ? 8 : 0); for (const [x, u] of [[r.half - .15, 0], [out, 1]]) { const e = m.at(s, x), flat = g.position.y - Math.tan(g.rotation.x) * ((e.x - g.position.x) * Math.sin(g.rotation.y) + (e.z - g.position.z) * Math.cos(g.rotation.y)) - .1; P.push(e.x, u && m.yard(s) > .5 ? Math.min(flat, e.y) : e.y + .012, e.z); U.push(u * 3, s / 5); } if (i) { const k = i * 2 - 2; I.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); } }
     const slab = mesh(P, I, { uv: [U, 2] }); slab.computeVertexNormals(); const so = new THREE.Mesh(slab, new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2, map: texture(256, 256, (c, w, k) => { c.fillStyle = '#a5a198'; c.fillRect(0, 0, w, k); speckle(c, w, k, 5000, ['#9b978e', '#aeaaa1', '#938f86']); c.fillStyle = '#7f7b73'; c.fillRect(0, 0, w, 3); c.fillRect(0, 0, 3, k); c.fillStyle = '#3a372f30'; c.beginPath(); c.arc(150, 120, 34, 0, 7); c.fill(); }) })); so.receiveShadow = true; this.addSegment(so, st.s);
-    const parts = [box(9, .5, 26, h + 5.2, -.24, -2, '#b7aa94'), box(.2, .16, 26, h + .75, .0, -2, '#e0b62c'), box(7.6, .12, 25, h + 3.6, 4.35, -2, '#8a9aa0'), box(.1, .3, 25, h - .2, 4.25, -2, '#b3261e'), box(4.6, 4.6, 24, h + 9.7, 2.3, -2, '#e8d9ae'), box(5, .25, 24.6, h + 9.7, 4.7, -2, '#a8432f'), box(.06, .9, 24, h + 7.38, .45, -2, '#a8432f')];
+    const parts = [box(9, .5, 26, h + 5.2, KERB - .25, -2, '#b7aa94'), box(.2, .16, 26, h + .75, KERB - .07, -2, '#e0b62c'), box(7.6, .12, 25, h + 3.6, 4.35, -2, '#8a9aa0'), box(.1, .3, 25, h - .2, 4.25, -2, '#b3261e'), box(4.6, 4.6, 24, h + 9.7, 2.3, -2, '#e8d9ae'), box(5, .25, 24.6, h + 9.7, 4.7, -2, '#a8432f'), box(.06, .9, 24, h + 7.38, .45, -2, '#a8432f')];
     for (const z of [-13, -7.5, -2, 3.5, 9]) parts.push(box(.2, 4.3, .2, h + 1.4, 2.15, z, '#3f6f7a'), box(5.8, .14, .14, h + 3.9, 4.15, z, '#3f6f7a'));
     for (const z of [-11, -5, 1, 7]) parts.push(box(.08, 2.2, 1.2, h + 7.36, 1.1, z - 1.6, '#4b3b2b'), box(.08, 1, 1.7, h + 7.36, 1.75, z + 1, '#2f4650'), box(.5, .09, 3.4, h + 5.2, .47, z, '#2f6f86'), box(.06, .5, 3.4, h + 5.45, .75, z, '#2f6f86'), box(.4, .4, .1, h + 5.2, .2, z - 1.3, '#666'), box(.4, .4, .1, h + 5.2, .2, z + 1.3, '#666'));
     const o = new THREE.Mesh(mergeGeometries(parts), mat); o.castShadow = o.receiveShadow = true; g.add(o); const plane = (w, k, x, y, z, face, ry = -Math.PI / 2) => { const q = new THREE.Mesh(new THREE.PlaneGeometry(w, k), face); q.position.set(x, y, z); q.rotation.y = ry; g.add(q); };
@@ -297,11 +295,11 @@ export class World {
     for (const z of [0, 4.2]) { const [x, w] = at(h + 8.3, end > 0 ? 15 + z : -21 - z); this.parked.push({ x, y: g.position.y, z: w, heading: g.rotation.y - Math.PI / 2, s: st.s }); const box = [[-1.5, -3.8], [1.5, -3.8], [1.5, 7.8], [-1.5, 7.8]].map(([a, b]) => { const q = g.rotation.y - Math.PI / 2; return [x + Math.cos(q) * a + Math.sin(q) * b, w - Math.sin(q) * a + Math.cos(q) * b]; }); this.solids.push({ v: box, plain: true }); }
   }
   board(i) { const o = this.stops[i].queue.shift(); if (o) this.walkers.push({ o, from: o.position.clone(), t: 0 }); }
-  alight(i) { const p = this.stops[i], k = p.out++, o = p.person(k + 5); this.walkers.push({ o, t: 0, to: new THREE.Vector3(p.h + 1.5 + (k % 3) * .7, -.02, 1 + (k / 3 | 0) * .8 % 3.2) }); o.visible = false; }
+  alight(i) { const p = this.stops[i], k = p.out++, o = p.person(k + 5); this.walkers.push({ o, t: 0, to: new THREE.Vector3(p.h + 1.5 + (k % 3) * .7, p.end ? KERB - .01 : -.02, 1 + (k / 3 | 0) * .8 % 3.2) }); o.visible = false; }
   // `door` is the bus entrance in world space.
   walk(dt, door) {
     for (const w of this.walkers) {
-      w.t = Math.min(1, w.t + dt / 1.1); const at = w.o.parent.worldToLocal(door.clone()); at.y = .05; w.o.position.lerpVectors(w.from ?? at, w.to ?? at, w.t); w.o.position.y += Math.abs(Math.sin(w.t * 12)) * .04; w.o.visible = true;
+      w.t = Math.min(1, w.t + dt / 1.1); const at = w.o.parent.worldToLocal(door.clone()); at.y = .05; w.o.position.lerpVectors(w.from ?? at, w.to ?? at, w.t); w.o.visible = true; const { who } = w.o.userData; w.o.geometry = w.t < 1 ? who.walk[Math.floor(w.t * 15) % 8] : who.stand;
       const a = w.from ?? at, b = w.to ?? at; w.o.rotation.y = Math.atan2(b.x - a.x, b.z - a.z); if (w.t === 1 && w.from) w.o.removeFromParent();
     }
     this.walkers = this.walkers.filter(w => w.t < 1);

@@ -4,6 +4,10 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { SPEC } from './bus.js';
 import { texture } from './world.js';
+import { PART, still } from './person.js';
+import { SEATS } from './seats.js';
+
+export const SIT = .73; // how far a seated figure's feet are raised, so that the hips meet the cushion
 
 const FONT = '"Nirmala UI","Noto Sans Devanagari",sans-serif';
 const label = (w, h, text, { bg, fg = '#111', size = .62, lines = 1, weight = 700 } = {}) => texture(w, h, g => {
@@ -155,13 +159,14 @@ export async function loadBus(url) {
     return { rt, cam, glass };
   });
 
-  // Passengers in the seats, and the conductor. Seat rows match SEATL and SEATR in tools/build-bus.py
-  const seats = [...Array.from({ length: 8 }, (_, i) => [.74, -2.95 + i * .91]), ...Array.from({ length: 9 }, (_, i) => [-.74, -2.95 + i * .93])].flatMap(([x, z]) => [[x + Math.sign(x) * .222, z, 0], [x - Math.sign(x) * .222, z, 1]]).sort((a, b) => a[2] - b[2] || Math.sin(a[0] * 9 + a[1] * 77) - Math.sin(b[0] * 9 + b[1] * 77)); seats.unshift([.86, 6.1, 0]); // the conductor is always there, in khaki
-  const tint = (g, hex) => { const c = new THREE.Color(hex), n = g.attributes.position.count; g.setAttribute('color', new THREE.BufferAttribute(Float32Array.from({ length: n * 3 }, (_, i) => c.toArray()[i % 3]), 3)); return g; }, limb = (r, len, x, y, z, rx = 0) => new THREE.CapsuleGeometry(r, len, 3, 8).rotateX(rx).translate(x, y, z);
-  const cloth = mergeGeometries([tint(limb(.14, .3, 0, .27, -.07, -.2).scale(1.15, 1, 1), '#fff'), tint(new THREE.CapsuleGeometry(.07, .2, 3, 8).rotateZ(Math.PI / 2).translate(0, .44, -.1), '#fff'), ...[1, -1].flatMap(s => [tint(limb(.078, .36, s * .09, .04, .14, Math.PI / 2), '#6f6f78'), tint(limb(.056, .42, s * .09, -.2, .34, -.06), '#6f6f78'), tint(limb(.048, .24, s * .175, .32, -.06, -.22), '#fff'), tint(limb(.042, .2, s * .15, .15, .08, 1.3), '#fff')])]);
-  const heads = mergeGeometries([tint(new THREE.SphereGeometry(.1, 12, 9).scale(1, 1.18, 1).translate(0, .68, -.13), '#8a5638'), tint(new THREE.CylinderGeometry(.045, .05, .12, 8).translate(0, .55, -.13), '#7a4a30'), tint(new THREE.SphereGeometry(.108, 12, 9).translate(0, .71, -.155), '#1a1513'), ...[1, -1].map(s => tint(new THREE.SphereGeometry(.04, 7, 6).translate(s * .1, .12, .22), '#8a5638'))]);
-  const DRESS = ['#f1efe6', '#b8326f', '#3a68a8', '#d98a24', '#3f7d55', '#e9e2cf', '#7b4aa0', '#c9483a', '#5d6a75'], folk = [cloth, heads].map(g => { const o = new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial({ vertexColors: true }), seats.length); o.frustumCulled = false; o.count = 0; body.add(o); return o; }), put = new THREE.Object3D();
-  seats.forEach(([x, z], i) => { put.position.set(x, 1.6, z + .03); put.rotation.y = Math.sin(i * 5) * .12; put.scale.setScalar(.95 + (i * 7 % 5) * .025); put.updateMatrix(); for (const o of folk) o.setMatrixAt(i, put.matrix); folk[0].setColorAt(i, new THREE.Color(i ? DRESS[i * 4 % 9] : '#b08d57')); });
+  // Passengers in the seats, and the conductor in khaki. `taken` are places used by real players.
+  const DRESS = ['#f1efe6', '#b8326f', '#3a68a8', '#d98a24', '#3f7d55', '#e9e2cf', '#7b4aa0', '#c9483a', '#5d6a75'], tinted = new THREE.MeshLambertMaterial({ vertexColors: true }), put = new THREE.Object3D(), tone = new THREE.Color(); tinted.onBeforeCompile = s => { s.vertexShader = s.vertexShader.replace('#include <color_vertex>', '#include <color_vertex>\n#ifdef USE_INSTANCING_COLOR\nif(color.g<.995) vColor.rgb=color.rgb;\n#endif'); }; // only the white cloth takes the copy's colour
+  const folk = [still({ shirt: '#fff', lower: '#3a3f4a' }, 'sit', { white: PART.SHIRT }), still({ woman: true, shirt: '#5a2340', lower: '#fff', skin: '#7a4a30' }, 'sit', { white: PART.LOWER })].map(g => { const o = new THREE.InstancedMesh(g, tinted, SEATS.length); g.userData.shared = true; o.setColorAt(0, tone); o.frustumCulled = false; o.count = 0; body.add(o); return o; });
+  const fill = (pair, n, taken = []) => {
+    const key = n + ':' + taken; if (pair.key === key) return; pair.key = key; const used = [0, 0]; let left = Math.min(n, SEATS.length - 1);
+    for (let i = 0; i < SEATS.length; i++) { if (taken.includes(i) || i && left-- <= 0) continue; const [x, z] = SEATS[i], k = i % 3 === 2 ? 1 : 0, j = used[k]++; put.position.set(x, SIT, z - .04); put.rotation.y = Math.sin(i * 5) * .1; put.scale.setScalar(.95 + (i * 7 % 5) * .02); put.updateMatrix(); pair[k].setMatrixAt(j, put.matrix); pair[k].setColorAt(j, tone.set(i ? DRESS[i * 4 % 9] : '#b08d57')); }
+    pair.forEach((o, k) => { o.count = used[k]; o.instanceMatrix.needsUpdate = o.instanceColor.needsUpdate = true; });
+  };
 
   const beam = new THREE.SpotLight('#ffe9bf', 0, 170, .55, .6, 1.5), bt = beam.target; beam.position.set(0, 1.1, F + .25); root.add(beam, bt);
   const cabin = new THREE.PointLight('#ffe2ae', 0, 9, 1.4); cabin.position.set(0, 2.75, 2); body.add(cabin);
@@ -191,13 +196,13 @@ export async function loadBus(url) {
     friend() {
       const o = this.spare(), own = {}, get = n => o.getObjectByName(n), shell = get('flatBody'), gate = get('flatDoor'), rolls = wheels.map((w, i) => get('flatWheel' + i)), crowd = folk.map(f => f.clone()); shell.add(...crowd); let at = 0, roll = 0;
       o.traverse(m => { const n = m.material?.name; if (/^lamp(Left|Right|Head|Tail|Brake|Reverse)$/.test(n)) m.material = own[n] ??= m.material.clone(); }); const lit = (n, hex, v) => { own[n].emissive.set(hex); own[n].emissiveIntensity = v; };
-      return { root: o, sync(b, f, dt, time) { // f = flags from room.js
+      return { root: o, body: shell, sync(b, f, dt, time) { // f = flags from room.js
         o.position.set(b.x, b.y, b.z); o.rotation.set(-b.pitch, b.heading, 0); shell.rotation.z = b.roll; roll += b.v * dt / SPEC.tyre; rolls.forEach((q, i) => { q.rotation.x = roll; if (wheels[i].front) q.rotation.y = b.steer; });
-        at += Math.max(-dt * 1.3, Math.min(dt * 1.3, (f & 1) - at)); gate.rotation.y = -1.7 * at * at * (3 - 2 * at); const blink = time % .72 < .38; for (const q of crowd) q.count = Math.min(seats.length, b.aboard + 1);
+        at += Math.max(-dt * 1.3, Math.min(dt * 1.3, (f & 1) - at)); gate.rotation.y = -1.7 * at * at * (3 - 2 * at); const blink = time % .72 < .38; fill(crowd, b.aboard, b.taken);
         lit('lampLeft', '#ff8a00', f & 8 && blink ? 4 : 0); lit('lampRight', '#ff8a00', f & 16 && blink ? 4 : 0); lit('lampHead', '#fff2d2', f & 4 ? 4.4 : f & 2 ? 2.2 : 0); lit('lampTail', '#ff1a10', f & 6 ? 1.3 : 0); lit('lampBrake', '#ff1a10', f & 32 ? 4 : 0); lit('lampReverse', '#ffffff', f & 256 ? 2.5 : 0);
       } };
     },
-    setPeople(n) { for (const o of folk) o.count = Math.min(seats.length, n + 1); },
+    setPeople(n, taken) { fill(folk, n, taken); },
     setBoard(from, to) {
       card.map?.dispose(); card.map = texture(704, 216, (c, w, h) => { c.fillStyle = '#e6dcc2'; c.fillRect(0, 0, w, h); c.strokeStyle = '#6b5136'; c.lineWidth = 12; c.strokeRect(0, 0, w, h); c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#c4161c'; c.font = `800 104px ${FONT}`; c.fillText(from, w * .22, h * .54, w * .38); c.fillText(to, w * .73, h * .54, w * .48); c.fillStyle = '#1d3d9c'; c.font = `700 44px ${FONT}`; c.fillText('ते', w * .44, h * .6); }, false); card.needsUpdate = true;
     },

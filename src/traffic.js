@@ -68,7 +68,7 @@ export class Traffic {
     this.all = this.all.filter(c => c.s > 6 && c.s < m.length - 6 && c.s > bus.s - BEHIND && c.s < bus.s + AHEAD + 40); this.fill(bus.s);
   }
   // In a friends' room the other buses are the only traffic. A bump between friends is not a fault.
-  share(bus, list) { this.all = list.filter(c => c.solid); this.toot = null; this.near = list[0] ? { far: list[0].far, c: list[0] } : null; for (const c of this.all) if (c.far < 14) this.touch(bus, c); const hit = bus.hit; bus.hit = false; return hit; }
+  share(bus, list) { this.all = list.filter(c => c.solid); this.toot = null; this.near = list[0] ? { far: list[0].far, c: list[0] } : null; for (const c of this.all) if (c.gap < 14) this.touch(bus, c); const hit = bus.hit; bus.hit = false; return hit; }
   // Two turned rectangles: push the bus out along the shallowest overlap.
   touch(bus, c) {
     const A = [Math.sin(bus.heading), Math.cos(bus.heading)], C = [Math.sin(c.heading), Math.cos(c.heading)], dx = bus.x + A[0] * MID - c.x, dz = bus.z + A[1] * MID - c.z, a = [(NOSE + SPEC.rear) / 2, SPEC.width / 2], b = [c.len / 2, c.wide / 2]; let least = Infinity, push;

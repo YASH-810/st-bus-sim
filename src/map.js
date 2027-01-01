@@ -1,6 +1,6 @@
 // Road + terrain geometry. Pure maths, shared by the game and the tests.
 const HASH = 40;
-export const YARD = 9;
+export const YARD = 9, KERB = .09; // the yard, and the step up to its platform
 export class RouteMap {
   constructor(json, heights, reverse = false) {
     this.grid = json.grid; this.heights = heights; this.buildings = json.buildings; this.step = json.step;

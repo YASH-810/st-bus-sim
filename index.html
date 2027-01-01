@@ -21,8 +21,9 @@
     <div><b id="grade">0%</b><small>slope</small></div>
   </div>
   <p id="msg" role="status"></p>
+  <div id="ticket" hidden><b id="asks"></b><div id="offers"></div></div>
   <nav>
-    <button data-key="KeyP">Parking brake</button><button data-key="KeyX" class="x">Exhaust brake</button><button data-key="KeyF">Reverse gear</button><button data-key="KeyR" class="x">Back to road</button><button data-key="KeyO" class="x">Auto driver</button><button data-key="KeyC">Camera</button><button data-key="KeyT">Door</button><button data-key="KeyB">Get down</button><button data-key="KeyL" class="x">Lights</button><button data-key="Comma" class="x" aria-label="Left indicator">◀ Left</button><button data-key="Period" class="x" aria-label="Right indicator">Right ▶</button><button data-hold="KeyH">Horn</button><button data-key="KeyN" class="x">Time of day</button><button data-key="KeyV" class="x">Rain</button><button data-key="KeyU" class="x">Sound</button><button data-key="Escape">Menu</button><button id="more" aria-expanded="false">More</button>
+    <button data-key="KeyP">Parking brake</button><button data-key="KeyX" class="x">Exhaust brake</button><button data-key="KeyF">Reverse gear</button><button data-key="KeyR" class="x">Back to road</button><button data-key="KeyO" class="x">Auto driver</button><button data-key="KeyC">Camera</button><button data-key="KeyT">Door</button><button data-key="KeyB">Get down</button><button data-key="KeyJ" class="crew">Be conductor</button><button data-key="KeyL" class="x">Lights</button><button data-key="Comma" class="x" aria-label="Left indicator">◀ Left</button><button data-key="Period" class="x" aria-label="Right indicator">Right ▶</button><button data-hold="KeyH">Horn</button><button data-key="KeyN" class="x">Time of day</button><button data-key="KeyV" class="x">Rain</button><button data-key="KeyU" class="x">Sound</button><button data-key="Escape">Menu</button><button id="more" aria-expanded="false">More</button>
   </nav>
   <div id="touch">
     <svg id="wheel" viewBox="-50 -50 100 100" role="img" aria-label="Steering wheel: drag to turn"><circle r="49" fill="#1f2a2e66"/><path d="M-40 4Q0-12 40 4M0 0V42" fill="none" stroke="#2b2724" stroke-width="8"/><circle r="43" fill="none" stroke="#1d1916" stroke-width="10"/><circle r="43" fill="none" stroke="#6b6058" stroke-width="2"/><circle r="12" fill="#3a332e" stroke="#6b6058"/><path d="M0-48V-38" stroke="#ffc93c" stroke-width="4"/></svg>
@@ -40,14 +41,14 @@
       <button id="make" type="button">Create room</button>
       <form id="enter"><label>Room code<input id="code" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false"></label><button id="join">Join</button></form>
     </div>
-    <div id="room" hidden><h2>Room <b id="roomcode"></b></h2><button id="share" type="button">Share link</button><button id="leave" type="button">Leave room</button><ul id="players"></ul></div>
+    <div id="room" hidden><h2>Room <b id="roomcode"></b></h2><button id="share" type="button">Share link</button><button id="riders" type="button">Riders: anyone</button><button id="leave" type="button">Leave room</button><ul id="players"></ul></div>
     <p id="roomnote" role="status"></p>
   </section>
   <div id="pick"></div>
   <p id="load" role="status">Loading the bus…</p>
   <button id="resume" hidden>Resume</button>
   <button id="quality">Graphics: Medium</button>
-  <dl><dt>W / S</dt><dd>Accelerate, brake</dd><dt>A / D</dt><dd>Steer</dd><dt>P</dt><dd>Parking brake</dd><dt>X</dt><dd>Exhaust brake</dd><dt>C</dt><dd>Camera</dd><dt>F</dt><dd>Reverse (when stopped)</dd><dt>G, Q / E</dt><dd>Manual gears, shift</dd><dt>R</dt><dd>Put bus back on the road</dd><dt>O</dt><dd>Auto driver</dd><dt>H</dt><dd>Horn</dd><dt>T</dt><dd>Passenger door</dd><dt>B</dt><dd>Leave the seat, walk, get back in</dd><dt>, / .</dt><dd>Left, right indicator</dd><dt>L</dt><dd>Headlights</dd><dt>N</dt><dd>Morning, dusk, night</dd><dt>K</dt><dd>Wipers</dd><dt>V</dt><dd>Rain on or off</dd><dt>0 – 9</dt><dd>Graphics level</dd><dt>U</dt><dd>Sound on or off</dd><dt>Drag</dt><dd>Look around</dd></dl>
+  <dl><dt>W / S</dt><dd>Accelerate, brake</dd><dt>A / D</dt><dd>Steer</dd><dt>P</dt><dd>Parking brake</dd><dt>X</dt><dd>Exhaust brake</dd><dt>C</dt><dd>Camera</dd><dt>F</dt><dd>Reverse (when stopped)</dd><dt>G, Q / E</dt><dd>Manual gears, shift</dd><dt>R</dt><dd>Put bus back on the road</dd><dt>O</dt><dd>Auto driver</dd><dt>H</dt><dd>Horn</dd><dt>T</dt><dd>Passenger door</dd><dt>B</dt><dd>Leave the seat, walk, get back in</dd><dt>J</dt><dd>In a friend’s bus: be conductor, ring the bell</dd><dt>, / .</dt><dd>Left, right indicator</dd><dt>L</dt><dd>Headlights</dd><dt>N</dt><dd>Morning, dusk, night</dd><dt>K</dt><dd>Wipers</dd><dt>V</dt><dd>Rain on or off</dd><dt>0 – 9</dt><dd>Graphics level</dd><dt>U</dt><dd>Sound on or off</dd><dt>Drag</dt><dd>Look around</dd></dl>
   <footer><span id="credit">Map data © OpenStreetMap contributors. Terrain: Copernicus DEM.</span> Independent project, not affiliated with MSRTC. Early prototype; not for navigation.</footer>
 </main>
 <script type="module" src="/src/main.js"></script>

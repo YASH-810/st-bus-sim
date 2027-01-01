@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { RouteMap } from './map.js';
 import { Bus, autopilot } from './bus.js';
+import { Duty } from './duty.js';
 import { Peer, pack } from './room.js';
 import { cleanName, cleanRoute, cleanState } from '../server/rules.js';
 
@@ -33,7 +34,7 @@ test('only sensible names, roads and positions get through', () => {
 
 test('room server: 8 robots, a full room, a lost line, a new leader, a removed player and an end', { timeout: 90e3 }, async () => {
   const PORT = 8799, p = spawn(process.execPath, ['node_modules/wrangler/bin/wrangler.js', 'dev', '--port', PORT, '--persist-to', mkdtempSync(join(tmpdir(), 'room-'))], { env: { ...process.env, CI: '1' } }); let log = ''; for (const s of [p.stdout, p.stderr]) s.on('data', d => { log += d; });
-  const robot = (code, name, key, make = false) => new Promise(ok => { const ws = new WebSocket(`ws://127.0.0.1:${PORT}/room/${code}`), r = { ws, name, got: 0, from: new Set(), room: null, no: null, send: m => ws.send(typeof m === 'string' ? m : JSON.stringify(m)) }; ws.onopen = () => r.send({ t: 'hi', name, key, make }); ws.onmessage = e => { const m = JSON.parse(e.data); if (m.t === 'at') { r.got++; r.from.add(m.id); } else if (m.t === 'no') { r.no = m.why; ok(r); } else { r.room = m; ok(r); } }; ws.onerror = () => ok(r); });
+  const robot = (code, name, key, make = false) => new Promise(ok => { const ws = new WebSocket(`ws://127.0.0.1:${PORT}/room/${code}`), r = { ws, name, got: 0, from: new Set(), said: [], denied: [], room: null, no: null, send: m => ws.send(typeof m === 'string' ? m : JSON.stringify(m)) }; ws.onopen = () => r.send({ t: 'hi', name, key, make }); ws.onmessage = e => { const m = JSON.parse(e.data); if (m.t === 'at') { r.got++; r.from.add(m.id); } else if (m.t === 'say') r.said.push(m); else if (m.t === 'deny') r.denied.push(m.why); else if (m.t === 'no') { r.no = m.why; ok(r); } else { r.room = m; ok(r); } }; ws.onerror = () => ok(r); });
   const key = i => `robot-key-0000000${i}`;
   try {
     for (let i = 0; i < 160 && !/Ready on/.test(log); i++) await wait(250); assert.match(log, /Ready on/, log.slice(-600));
@@ -45,7 +46,28 @@ test('room server: 8 robots, a full room, a lost line, a new leader, a removed p
     for (let k = 0; k < 50; k++) { for (const r of all) r.send({ t: 'at', p: good }); await wait(100); } await wait(300); for (const r of all) { assert.equal(r.from.size, 7); assert.ok(r.got > 340 && r.got <= 350, `${r.name} got ${r.got} of 350`); }
     const n = all[1].got; for (let k = 0; k < 300; k++) all[0].send({ t: 'at', p: good }); all[0].send('not json'); all[0].send({ t: 'at', p: [1] }); all[0].send('x'.repeat(5000)); await wait(400); assert.ok(all[1].got - n <= 52, 'a flood is cut down');
     all[0].ws.close(); const t0 = Date.now(); while (all[1].room.leader === 1 && Date.now() - t0 < 8000) await wait(20); console.log({ newLeaderAfterMs: Date.now() - t0 }); assert.equal(all[1].room.leader, all[1].room.you, 'the next player leads'); assert.ok(all[1].room.players[0].lost); const back = await robot('GHATSS', 'R1', key(1)); assert.equal(back.room.you, 1, 'the lost player gets the same place back'); assert.equal(back.room.players.length, 8);
+    // Riding: one conductor to a bus, one person to a seat, messages only between driver and crew, and the driver may refuse
+    await wait(1100); const ride = (r, bus, seat) => r.send({ t: 'ride', bus, seat }), of = id => back.room.players.find(p => p.id === id).ride; ride(all[1], 1, 0); await wait(100); ride(all[2], 1, 0); ride(all[3], 1, 7); await wait(100); ride(all[5], 1, 7); ride(all[6], 1, 99); ride(all[6], 77, -1); await wait(300);
+    assert.deepEqual(of(2), { bus: 1, seat: 0 }); assert.deepEqual(all[2].denied, ['crew']); assert.deepEqual(of(4), { bus: 1, seat: 7 }); assert.deepEqual(all[5].denied, ['seat']); assert.equal(of(7), null);
+    all[1].send({ t: 'say', k: 'bell', v: [1, 'x'] }); back.send({ t: 'say', k: 'want', v: [3, 20] }); all[6].send({ t: 'say', k: 'door' }); all[1].send({ t: 'say', k: 'hack' }); await wait(300); assert.deepEqual(back.said, [{ t: 'say', from: 2, k: 'bell', v: [1, 0] }]); assert.deepEqual(all[3].said.map(m => m.v), [[3, 20]]); assert.equal(all[6].said.length, 0);
+    back.send({ t: 'open', yes: false }); back.send({ t: 'off', id: 4 }); await wait(300); assert.equal(of(4), null); ride(all[3], 1, -1); await wait(200); assert.deepEqual(all[3].denied, ['shut']);
     await wait(1100); back.send({ t: 'kick', id: 5 }); await wait(400); assert.equal(all[4].no, 'removed'); assert.equal((await robot('GHATSS', 'R5', key(5))).no, 'removed'); assert.equal(back.room.players.length, 7);
     all[7].ws.close(4002); await wait(300); assert.equal(back.room.players.length, 6, 'pressing Leave frees the place at once');
   } finally { if (process.platform === 'win32') spawnSync('taskkill', ['/pid', p.pid, '/t', '/f']); else p.kill(); }
+});
+
+test('a friend as conductor: waits for the friend’s bell, counts tickets and shares the score', () => {
+  const json = JSON.parse(readFileSync('public/map/wai-panchgani.json', 'utf8')), bin = readFileSync('public/map/wai-panchgani.dat'), map = new RouteMap(json, new Int16Array(bin.buffer.slice(bin.byteOffset, bin.byteOffset + bin.length))), d = new Duty(map, () => .5), b = new Bus(map); let wants = 0; d.hire('Sneha');
+  const run = (secs, door) => { let bell = 0; for (let i = 0; i < secs * 10; i++) for (const e of d.update(.1, b, door)) { if (e.board !== undefined) { wants++; assert.ok(e.to > 0 && e.fare >= 10); } if (e.bell === 2) bell++; } return bell; };
+  run(15, true); assert.equal(d.phase, 'ready'); assert.equal(wants, d.stops[0].wait + d.carried); assert.equal(run(8, false), 0, 'no bell by itself'); for (let i = 0; i < wants; i++) d.ticket(i > 0); d.ticket(true); d.pull = true; assert.equal(run(.3, false), 1); assert.equal(d.crew.asked, wants); assert.equal(d.crew.right, wants - 1); assert.equal(d.crewScore, Math.round((100 + 100 * (wants - 1) / wants) / 2));
+  d.hire(); d.hire(); assert.ok(d.crew.gone && d.crewScore, 'the work still counts after the friend gets down'); assert.equal(new Duty(map, () => .5).crewScore, null);
+});
+
+test('platform: people reach benches and windows, and never walk through pillars, benches or the office', async () => {
+  const { Stand } = await import('./stand.js'), { Group } = await import('three'), h = 12, s = await Stand.open(new Group(), h, 8), been = new Set(); let sat = 0, close = 9;
+  for (let i = 0; i < 20 * 180; i++) { s.step(.05, null); for (const p of s.people) { const { x, z } = p.agent.position(), X = x - h; if (!p.moving) been.add(p.goal); if (p.sat === 1) sat++;
+    assert.ok(X > .9 && X < 7.2 && z > -14.7 && z < 10.7, `off the platform at ${X}, ${z}`); for (const b of [-11, -5, 1, 7]) assert.ok(!(X > 5 && X < 5.45 && Math.abs(z - b) < 1.6), 'inside a bench'); for (const q of s.people) if (q !== p) close = Math.min(close, Math.hypot(x - q.agent.position().x, z - q.agent.position().z)); } }
+  console.log({ placesUsed: been.size, closest: +close.toFixed(2) }); assert.ok(been.size >= 12, 'they move about'); assert.ok(sat > 500, 'some sit'); assert.ok(close > .3, 'nobody walks through another');
+  for (let x = -40; x < 60; x += 1.3) for (let z = -60; z < 60; z += 1.7) s.step(.02, { x, z }); // the player anywhere, on the platform or far from it
+  s.close();
 });

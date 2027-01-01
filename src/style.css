@@ -54,3 +54,7 @@ input{font:inherit;color:#fff;background:#14201f;border:1px solid #ffffff60;bord
 #next #friends:empty{display:none}.room nav{translate:0 20px}
 @media (max-width:800px){#enter{margin-left:0}}
 @media (pointer:coarse) and (orientation:landscape){#next{max-width:calc(50vw - 140px)}#next b,#next small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
+/* Riding with a friend, and the conductor's tickets */
+#hud:not(.ride) .crew{display:none}.ride [data-key=KeyP],.ride [data-key=KeyX],.ride [data-key=KeyF],.ride [data-key=KeyO],.ride [data-key=KeyL],.ride [data-key=Comma],.ride [data-key=Period]{display:none!important}
+#ticket{position:fixed;right:16px;top:190px;width:min(290px,44vw);background:#1f2a2ee6;border-left:4px solid #ffc93c;border-radius:6px;padding:12px 14px}#ticket b{display:block;font-size:17px;margin-bottom:8px}#offers{display:grid;gap:6px}#offers button{text-align:left;min-height:42px}#offers button:first-letter{color:#ffc93c}
+@media (pointer:coarse) and (orientation:landscape){#ticket{top:110px;right:190px;padding:8px 12px}#ticket b{font-size:15px}#offers button{min-height:38px;padding:5px 12px}}
