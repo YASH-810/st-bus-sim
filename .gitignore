@@ -1,0 +1,22 @@
+# Installed or generated
+node_modules/
+dist/
+tools/cache/
+__pycache__/
+.wrangler/
+*.log
+*.blend1
+
+# Reference pictures of other people's models: do not publish
+laalpari/
+reference/
+
+# Private settings
+.env
+.env.*
+.dev.vars
+.claude/
+
+# System files
+.DS_Store
+Thumbs.db

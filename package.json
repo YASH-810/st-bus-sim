@@ -1,0 +1,20 @@
+{
+  "name": "st-bus-sim",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5180 --strictPort",
+    "build": "vite build",
+    "preview": "vite preview --port 5181 --strictPort",
+    "map": "node tools/build-map.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "geotiff": "^3.0.5",
+    "vite": "^8.4.6"
+  }
+}

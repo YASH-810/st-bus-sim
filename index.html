@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="description" content="Drive a Maharashtra state bus over Pasarni Ghat, from Wai to Panchgani, in your browser.">
+<title>Ghat Duty: Wai to Panchgani</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/src/style.css">
+<canvas id="view"></canvas>
+<div id="hud" hidden>
+  <div id="next"><b id="place"></b><span id="dist"></span></div>
+  <canvas id="mini" width="180" height="180" aria-label="Route map"></canvas>
+  <div id="dash">
+    <div><b id="speed">0</b><small>km/h</small></div>
+    <div><b id="gear">1</b><small id="rpm">600 rpm</small></div>
+    <div><small>Air</small><meter id="air" min="0" max="9" low="4.5" optimum="9"></meter><small>Brake heat</small><meter id="heat" min="0" max="600" low="250" high="400" optimum="0"></meter></div>
+    <div><b id="grade">0%</b><small>slope</small></div>
+  </div>
+  <p id="msg" role="status"></p>
+  <nav>
+    <button data-key="KeyP">Parking brake</button><button data-key="KeyX">Exhaust brake</button><button data-key="KeyF">Reverse gear</button><button data-key="KeyR">Back to road</button><button data-key="KeyO">Auto driver</button><button data-key="KeyC">Camera</button><button data-key="KeyT">Door</button><button data-key="KeyL">Lights</button><button data-key="Comma" aria-label="Left indicator">◀ Left</button><button data-key="Period" aria-label="Right indicator">Right ▶</button><button data-hold="KeyH">Horn</button><button data-key="KeyN">Time of day</button><button data-key="KeyU">Sound</button><button data-key="Escape">Menu</button>
+  </nav>
+  <div id="touch">
+    <input id="wheel" type="range" min="-1" max="1" step=".01" value="0" aria-label="Steering">
+    <div><button data-hold="KeyS">Brake</button><button data-hold="KeyW">Accelerate</button></div>
+  </div>
+</div>
+<main id="menu">
+  <h1>घाट ड्युटी <span>Ghat Duty</span></h1>
+  <p>Drive an 11-metre ordinary bus over Pasarni Ghat. It is 12.8 km of real road with a 545 m climb.</p>
+  <div><button data-dir="up" disabled>Wai to Panchgani<small>Uphill: gears and momentum</small></button><button data-dir="down" disabled>Panchgani to Wai<small>Downhill: save your brakes</small></button></div>
+  <p id="load" role="status">Loading the bus…</p>
+  <button id="resume" hidden>Resume</button>
+  <button id="quality">Graphics: High</button>
+  <dl><dt>W / S</dt><dd>Accelerate, brake</dd><dt>A / D</dt><dd>Steer</dd><dt>P</dt><dd>Parking brake</dd><dt>X</dt><dd>Exhaust brake</dd><dt>C</dt><dd>Camera</dd><dt>F</dt><dd>Reverse (when stopped)</dd><dt>G, Q / E</dt><dd>Manual gears, shift</dd><dt>R</dt><dd>Put bus back on the road</dd><dt>O</dt><dd>Auto driver</dd><dt>H</dt><dd>Horn</dd><dt>T</dt><dd>Passenger door</dd><dt>, / .</dt><dd>Left, right indicator</dd><dt>L</dt><dd>Headlights</dd><dt>N</dt><dd>Morning, dusk, night</dd><dt>K</dt><dd>Wipers</dd><dt>U</dt><dd>Sound on or off</dd><dt>Drag</dt><dd>Look around</dd></dl>
+  <footer><span id="credit">Map data © OpenStreetMap contributors. Terrain: Copernicus DEM.</span> Independent project, not affiliated with MSRTC. Early prototype; not for navigation.</footer>
+</main>
+<script type="module" src="/src/main.js"></script>
+</html>
