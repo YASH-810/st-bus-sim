@@ -18,11 +18,11 @@
   </div>
   <p id="msg" role="status"></p>
   <nav>
-    <button data-key="KeyP">Parking brake</button><button data-key="KeyX">Exhaust brake</button><button data-key="KeyF">Reverse gear</button><button data-key="KeyR">Back to road</button><button data-key="KeyO">Auto driver</button><button data-key="KeyC">Camera</button><button data-key="KeyT">Door</button><button data-key="KeyL">Lights</button><button data-key="Comma" aria-label="Left indicator">◀ Left</button><button data-key="Period" aria-label="Right indicator">Right ▶</button><button data-hold="KeyH">Horn</button><button data-key="KeyN">Time of day</button><button data-key="KeyU">Sound</button><button data-key="Escape">Menu</button>
+    <button data-key="KeyP">Parking brake</button><button data-key="KeyX" class="x">Exhaust brake</button><button data-key="KeyF">Reverse gear</button><button data-key="KeyR" class="x">Back to road</button><button data-key="KeyO" class="x">Auto driver</button><button data-key="KeyC">Camera</button><button data-key="KeyT" class="x">Door</button><button data-key="KeyL" class="x">Lights</button><button data-key="Comma" class="x" aria-label="Left indicator">◀ Left</button><button data-key="Period" class="x" aria-label="Right indicator">Right ▶</button><button data-hold="KeyH">Horn</button><button data-key="KeyN" class="x">Time of day</button><button data-key="KeyU" class="x">Sound</button><button data-key="Escape">Menu</button><button id="more" aria-expanded="false">More</button>
   </nav>
   <div id="touch">
-    <input id="wheel" type="range" min="-1" max="1" step=".01" value="0" aria-label="Steering">
-    <div><button data-hold="KeyS">Brake</button><button data-hold="KeyW">Accelerate</button></div>
+    <svg id="wheel" viewBox="-50 -50 100 100" role="img" aria-label="Steering wheel: drag to turn"><circle r="49" fill="#1f2a2e66"/><path d="M-40 4Q0-12 40 4M0 0V42" fill="none" stroke="#2b2724" stroke-width="8"/><circle r="43" fill="none" stroke="#1d1916" stroke-width="10"/><circle r="43" fill="none" stroke="#6b6058" stroke-width="2"/><circle r="12" fill="#3a332e" stroke="#6b6058"/><path d="M0-48V-38" stroke="#ffc93c" stroke-width="4"/></svg>
+    <div><button id="brake" data-hold="KeyS">Brake</button><button id="gas" data-hold="KeyW">Accel</button></div>
   </div>
 </div>
 <main id="menu">

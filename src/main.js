@@ -71,22 +71,31 @@ addEventListener('blur', () => keys.clear());
 document.addEventListener('visibilitychange', () => { if (document.hidden && running) show(false); });
 for (const b of document.querySelectorAll('[data-key]')) b.onclick = () => { press(b.dataset.key); b.blur(); };
 for (const b of document.querySelectorAll('[data-dir]')) b.onclick = () => { start(b.dataset.dir); show(true); };
-for (const b of document.querySelectorAll('[data-hold]')) { b.onpointerdown = e => { b.setPointerCapture(e.pointerId); keys.add(b.dataset.hold); }; b.onpointerup = b.onpointercancel = () => keys.delete(b.dataset.hold); }
+for (const b of document.querySelectorAll('[data-hold]')) { b.onpointerdown = e => { b.setPointerCapture(e.pointerId); keys.add(b.dataset.hold); b.classList.add('down'); }; b.onpointerup = b.onpointercancel = () => { keys.delete(b.dataset.hold); b.classList.remove('down'); }; }
+$('more').onclick = () => $('more').setAttribute('aria-expanded', document.querySelector('nav').classList.toggle('open'));
+addEventListener('contextmenu', e => { if (running) e.preventDefault(); });  // a long press on a pedal is not a menu
 const canvas = $('view');
 canvas.onpointerdown = e => { canvas.setPointerCapture(e.pointerId); gaze.drag = [e.clientX, e.clientY, gaze.yaw, gaze.pitch]; };
 canvas.onpointermove = e => { if (gaze.drag) { const [x, y, a, b] = gaze.drag; gaze.yaw = Math.max(-2.9, Math.min(2.9, a + (e.clientX - x) * .005)); gaze.pitch = Math.max(-.7, Math.min(.5, b + (e.clientY - y) * .004)); } };
 canvas.onpointerup = canvas.onpointercancel = () => { gaze.drag = null; };
-$('wheel').onpointerup = $('wheel').onpointercancel = () => { $('wheel').value = 0; };
+// Touch steering wheel: turn it round its centre, full lock at 120 degrees. It springs back when let go.
+const wheel = $('wheel'), LOCK = 2.1; let turn = 0, grip = null;
+const gripAt = e => { const r = wheel.getBoundingClientRect(); return Math.atan2(e.clientY - r.top - r.height / 2, e.clientX - r.left - r.width / 2); };
+wheel.onpointerdown = e => { wheel.setPointerCapture(e.pointerId); grip = gripAt(e); };
+wheel.onpointermove = e => { if (grip === null) return; const a = gripAt(e), d = a - grip; turn = Math.max(-LOCK, Math.min(LOCK, turn + Math.atan2(Math.sin(d), Math.cos(d)))); grip = a; };
+wheel.onpointerup = wheel.onpointercancel = () => { grip = null; };
 $('resume').onclick = () => show(true);
 
 const held = (...k) => k.some(x => keys.has(x)) ? 1 : 0, toward = (v, t, d) => v + Math.max(-d, Math.min(d, t - v));
 function drive(dt) {
+  if (grip === null) turn = toward(turn, 0, dt * 7);
+  wheel.style.transform = `rotate(${turn}rad)`;
   if (auto) Object.assign(input, autopilot(bus));
   else {
     const back = bus.gear < 0;
     input.throttle = toward(input.throttle, held('KeyW', 'ArrowUp'), dt * 2);
     input.brake = toward(input.brake, held('Space') || held('KeyS', 'ArrowDown') * .65, dt * (held('KeyS', 'ArrowDown', 'Space') ? 1.3 : 4));
-    input.steer = held('KeyA', 'ArrowLeft') - held('KeyD', 'ArrowRight') - $('wheel').valueAsNumber;
+    input.steer = held('KeyA', 'ArrowLeft') - held('KeyD', 'ArrowRight') - turn / LOCK;
     if (back && input.brake) input.throttle = 0;
   }
   const n = Math.ceil(dt * 90); for (let i = 0; i < n; i++) bus.step(dt / n, input);
