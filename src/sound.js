@@ -41,6 +41,12 @@ export class Sound {
     s.connect(n).connect(g).connect(this.master); s.start(t, Math.random()); s.stop(t + secs + .05);
   }
   thud(f, gain, secs) { const t = this.ctx.currentTime, o = this.ctx.createOscillator(), g = this.ctx.createGain(); o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * .5, t + secs); g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(.0005, t + secs); o.connect(g).connect(this.master); o.start(t); o.stop(t + secs + .05); }
+  // Conductor's bell: one stroke to stop, two to go.
+  bell(n) {
+    for (let k = 0; k < n; k++) for (const [f, v, d] of [[2150, .22, .7], [3470, .12, .45], [5230, .07, .25]]) {
+      const t = this.ctx.currentTime + .02 + k * .32, o = this.ctx.createOscillator(), g = this.ctx.createGain(); o.frequency.value = f; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + .002); g.gain.exponentialRampToValueAtTime(.0005, t + d); o.connect(g).connect(this.master); o.start(t); o.stop(t + d + .05);
+    }
+  }
   update(b, c) { // c adds: throttle, horn, inside, blink
     const t = this.ctx.currentTime, L = this.last, set = (p, v, k = .06) => p.setTargetAtTime(v, t, k), v = Math.abs(b.v), load = b.shift ? 0 : c.throttle, mix = clamp((b.rpm - 900) / 700);
     set(this.low.s.playbackRate, b.rpm / LOW); set(this.high.s.playbackRate, b.rpm / HIGH); set(this.jake.s.playbackRate, b.rpm / HIGH * .5);

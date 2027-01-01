@@ -6,15 +6,25 @@ button{font:inherit;color:#fff;background:#1f2a2ecc;border:1px solid #ffffff38;b
 button:hover{background:#33444a}button:focus-visible,input:focus-visible{outline:3px solid #ffc93c;outline-offset:2px}
 #menu{position:fixed;inset:0;overflow:auto;padding:clamp(20px,6vw,72px);background:linear-gradient(90deg,#14201ff2,#14201fb0 60%,#14201f40);display:flex;flex-direction:column;gap:20px;justify-content:safe center;align-items:flex-start}
 h1{font-size:clamp(38px,7vw,72px);line-height:1.1}h1 span{display:block;font-size:.4em;font-weight:500;color:#ffc93c}
-#menu p{max-width:46ch;font-size:17px}#menu>div{display:flex;gap:12px;flex-wrap:wrap}
-#menu div button{background:#b3261e;border:0;text-align:left;padding:14px 20px;font-weight:600;font-size:17px}#menu div button:hover{background:#cf3a30}#menu button small{display:block;font-weight:400;font-size:13px}
+#menu p{max-width:52ch;font-size:17px}#menu button small{display:block;font-weight:400;font-size:13px}
+/* Route choice: list on the left, map of Maharashtra on the right */
+#pick{display:flex;gap:clamp(16px,3vw,40px);align-items:flex-start;width:min(1120px,100%)}#routes{flex:0 0 min(350px,40%);display:flex;flex-direction:column;gap:10px}#chart{position:relative;flex:1;min-width:0}
+.choice{width:100%;text-align:left;font-size:18px;font-weight:600;padding:12px 16px}.choice[aria-expanded=true]{border-color:#ffc93c;border-radius:6px 6px 0 0}
+.go{background:#1f2a2ecc;border:1px solid #ffc93c;border-top:0;border-radius:0 0 6px 6px;padding:12px 16px 16px;display:grid;gap:10px}#menu .go p{font-size:14px}.go button{background:#b3261e;border:0;text-align:left;padding:12px 16px;font-weight:600;font-size:17px}.go button:hover{background:#cf3a30}
+#atlas{display:block;width:100%;max-height:62vh;background:#16323bcc;border-radius:6px;touch-action:manipulation}#whole{position:absolute;right:10px;top:10px}
+#atlas .land{fill:#5d7352;stroke:#dfe3c8;stroke-width:1.4}#atlas path{vector-effect:non-scaling-stroke}.fix{transform:scale(var(--k))}#atlas text{font-size:12px;fill:#fff;paint-order:stroke;stroke:#14201f;stroke-width:3px;stroke-linejoin:round}
+.city circle{fill:#dfe3c8}.city text{opacity:.9}.pin{cursor:pointer}.pin path{fill:#d0392b;stroke:#fff;stroke-width:1.5}.pin circle{fill:#fff}.pin .hit{fill:transparent}#atlas .pin text{font-size:14px;font-weight:700}.pin:hover path{fill:#ff5a48}
+.near{display:none}.on .near{display:block}.near path{fill:none;stroke-linecap:round;stroke-linejoin:round}.case{stroke:#14201f;stroke-width:9}.line{stroke:#ffc93c;stroke-width:5}.mark circle{fill:#fff}.end circle{fill:#d0392b;stroke:#fff;r:5px}#atlas .end text{font-size:15px;font-weight:700}.zoomed .pin,.zoomed .city{display:none}
+@media (max-width:800px){#pick{flex-direction:column-reverse}#routes{flex:none;width:100%}#chart{width:100%}#atlas{max-height:44vh}}
+.foot #dash,.foot #mini{display:none}
 dl{display:grid;grid-template-columns:auto 1fr auto 1fr;gap:4px 14px;font-size:14px}dt{font-weight:700;color:#ffc93c}footer{font-size:12px;max-width:70ch;opacity:.85}
-#next{position:fixed;top:16px;left:16px;background:#1f2a2ecc;padding:8px 14px;border-radius:6px;border-left:4px solid #ffc93c}#next b{display:block;font-size:18px}
+#next{position:fixed;top:16px;left:16px;background:#1f2a2ecc;padding:8px 14px;border-radius:6px;border-left:4px solid #ffc93c}#next b{display:block;font-size:18px}#next small{display:block;font-size:13px;font-variant-numeric:tabular-nums}#next .late{color:#ff9d8a}
+#result{background:#1f2a2ee6;border-left:4px solid #ffc93c;border-radius:6px;padding:12px 18px;min-width:min(340px,100%)}#result h2{font-size:30px;line-height:1.2}#result b{color:#ffc93c}#menu #result p{font-size:14px}
 #mini{position:fixed;top:16px;right:16px;width:150px;height:150px;background:#1f2a2ecc;border-radius:6px}
 #dash{position:fixed;bottom:16px;left:50%;translate:-50%;display:flex;gap:24px;align-items:center;background:#1f2a2ecc;padding:8px 22px;border-radius:6px;font-variant-numeric:tabular-nums}
 #dash div{min-width:62px}#dash b{display:block;font-size:30px;line-height:1.1}#dash small{display:block;white-space:nowrap}meter{width:96px;height:12px;display:block}
 #msg{position:fixed;top:20%;left:50%;translate:-50%;font-size:20px;font-weight:600;text-shadow:0 1px 5px #000;text-align:center;width:min(90vw,600px)}
-nav{position:fixed;left:16px;top:86px;display:flex;flex-wrap:wrap;gap:6px;width:236px}nav button{font-size:13px;padding:5px 9px;min-height:34px}#view{cursor:grab}#view:active{cursor:grabbing}nav .on{background:#b3261e}
+nav{position:fixed;left:16px;top:104px;display:flex;flex-wrap:wrap;gap:6px;width:236px}nav button{font-size:13px;padding:5px 9px;min-height:34px}#view{cursor:grab}#view:active{cursor:grabbing}nav .on{background:#b3261e}
 #touch,#more{display:none}
 @media (pointer:coarse){#touch{display:block}#more{display:inline-block}nav:not(.open) .x{display:none}dl{display:none}
 #wheel{position:fixed;left:calc(14px + env(safe-area-inset-left));bottom:calc(16px + env(safe-area-inset-bottom));width:150px;height:150px;border-radius:50%;touch-action:none}
@@ -24,13 +34,13 @@ nav{position:fixed;left:16px;top:86px;display:flex;flex-wrap:wrap;gap:6px;width:
 #touch #brake{width:84px;height:88px}#touch #gas{width:64px;height:128px}
 #touch div .down{transform:translateY(5px) rotateX(24deg);box-shadow:0 2px 0 #101213;border-color:#ffc93c}}
 @media (pointer:coarse),(max-width:800px){#dash{bottom:auto;top:12px;gap:10px;padding:5px 12px}#dash b{font-size:20px}#dash small{font-size:11px}#dash div{min-width:44px}meter{width:60px}#mini{width:90px;height:90px}#msg{top:32%}}
-@media (max-width:800px) and (orientation:portrait){#dash{top:76px;left:auto;right:12px;translate:none;flex-wrap:wrap;width:150px}#mini{display:none}dl{grid-template-columns:auto 1fr}}
-@media (pointer:coarse) and (orientation:landscape){nav{top:78px;width:300px;gap:4px}nav.open{width:calc(100vw - 150px)}nav button{font-size:12px;padding:3px 8px}#next{top:12px}}
+@media (max-width:800px) and (orientation:portrait){#dash{top:16px;left:auto;right:12px;translate:none;flex-wrap:wrap;width:150px}#mini{display:none}dl{grid-template-columns:auto 1fr}}
+@media (pointer:coarse) and (orientation:landscape){nav{top:94px;width:300px;gap:4px}nav.open{width:calc(100vw - 150px)}nav button{font-size:12px;padding:3px 8px}#next{top:12px}}
 /* The cab has real gauges, so only gear and slope stay on screen there */
 .cab #dash{left:auto;right:16px;translate:none}.cab #dash>div:nth-child(1),.cab #dash>div:nth-child(3),.cab #rpm{display:none}
 @media (pointer:coarse),(max-width:800px){.cab #dash{right:118px;width:auto;top:16px}}
 /* Keep messages clear of the buttons, and the gear box clear of the place name, on phones */
 @media (pointer:coarse) and (orientation:landscape){#msg{top:44%;left:auto;right:16px;translate:none;width:48vw}}
-@media (pointer:coarse) and (orientation:portrait){#msg{top:46%}.cab #dash{top:76px;right:12px;width:auto}}
-@media (pointer:coarse) and (orientation:portrait){nav{width:210px}}
+@media (pointer:coarse) and (orientation:portrait){#msg{top:46%}.cab #dash{top:16px;right:12px;width:auto}}
+@media (pointer:coarse) and (orientation:portrait){nav{width:184px}}
 #menu button:disabled { opacity: .5; cursor: progress; }

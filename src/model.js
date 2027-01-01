@@ -1,4 +1,4 @@
-// Rigs public/models/lalpari.bin, a gzipped GLB (built by tools/build-bus.py). +Z is forward, +X is left.
+// Rigs public/models/lalpari.dat, a gzipped GLB (built by tools/build-bus.py). +Z is forward, +X is left.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { SPEC } from './bus.js';
@@ -61,7 +61,7 @@ function weather(mat, ao, kind, off = [0, 0, 0]) {
 
 export async function loadBus(url) {
   const unpack = async () => { const r = await fetch(url); if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`); return new GLTFLoader().parseAsync(await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(), ''); };
-  const [{ scene: g }, ao] = await Promise.all([unpack(), new THREE.TextureLoader().loadAsync(url.replace('.bin', '-ao.jpg'))]), root = new THREE.Group(), body = new THREE.Group(), part = n => g.getObjectByName(n);
+  const [{ scene: g }, ao] = await Promise.all([unpack(), new THREE.TextureLoader().loadAsync(url.replace('.dat', '-ao.jpg'))]), root = new THREE.Group(), body = new THREE.Group(), part = n => g.getObjectByName(n);
   root.rotation.order = 'YXZ'; root.add(body); body.add(g);
   const mats = {}; g.traverse(o => { if (o.isMesh) { mats[o.material.name] = o.material; o.castShadow = o.material.name !== 'glass' && o.material.name !== 'tint'; o.receiveShadow = true; } });
   ao.flipY = false; ao.anisotropy = 4;

@@ -1,4 +1,4 @@
-# Builds public/models/lalpari.bin (a gzipped GLB):  blender --background --factory-startup --python tools/build-bus.py
+# Builds public/models/lalpari.dat (a gzipped GLB):  blender --background --factory-startup --python tools/build-bus.py
 # Everything is authored in game axes: +X left, +Y up, +Z forward, origin on the road under the rear axle.
 import bpy, bmesh, gzip, math, os, sys
 from mathutils import Vector, Matrix
@@ -682,7 +682,7 @@ shell.data.polygons.foreach_set('select', [-p.center.y < 5.5 for p in shell.data
 bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_mode(type='FACE', action='ENABLE'); bpy.ops.mesh.separate(type='SELECTED'); bpy.ops.object.mode_set(mode='OBJECT')
 next(o for o in bpy.context.selected_objects if o != shell).name = 'shellRear'
 bpy.ops.export_scene.gltf(filepath=OUT, export_format='GLB', export_apply=True, export_yup=True, export_texcoords=True)
-PACK = OUT.replace('.glb', '.bin')  # hosts do not reliably compress .glb, so pack it here; the browser unpacks it
+PACK = OUT.replace('.glb', '.dat')  # not .bin: download managers grab those. Hosts do not reliably compress .glb, so pack it here; the browser unpacks it
 with open(OUT, 'rb') as f, open(PACK, 'wb') as g: g.write(gzip.compress(f.read(), 9, mtime=0))
 os.remove(OUT)
 dg = bpy.context.evaluated_depsgraph_get(); tris = 0

@@ -1,3 +1,4 @@
+import { YARD } from './map.js';
 // Lalpari-class 11 m diesel bus. SI units. The position is the rear axle centre on the road.
 // The figures are plausible starting points, not manufacturer data. Tune them here.
 export const SPEC = {
@@ -13,9 +14,9 @@ const torqueAt = rpm => SPEC.torque * clamp(.55 + .45 * (rpm - 600) / 600, .55, 
 export class Bus {
   constructor(map, s = 15) { this.map = map; this.auto = true; this.place(s); }
   place(s) {
-    const r = this.map.at(s), q = this.map.at(s, r.half * .5);
+    const r = this.map.at(s), lane = this.map.lane(s), q = this.map.at(s, lane);
     Object.assign(this, { x: q.x, z: q.z, y: q.y, heading: q.heading, idx: q.i, s, v: 0, steer: 0, gear: 1, rpm: SPEC.idle, shift: 0, air: 8.5, lastBrake: 0,
-      temp: this.temp ?? 40, pitch: 0, roll: 0, rollV: 0, grade: 0, parked: true, exhaust: false, scrape: 0, side: r.half * .5, accel: 0 });
+      temp: this.temp ?? 40, pitch: 0, roll: 0, rollV: 0, grade: 0, parked: true, exhaust: false, scrape: 0, side: lane, accel: 0 });
   }
   ratio(g = this.gear) { return (g < 0 ? -SPEC.reverse : SPEC.gears[g - 1]) * SPEC.final; }
   setGear(g) { if (g !== this.gear && g >= -1 && g && g <= SPEC.gears.length && (g > 0 === this.gear > 0 || Math.abs(this.v) < .5)) { this.gear = g; this.shift = .6; } }
@@ -84,7 +85,7 @@ export class Bus {
     const S = SPEC, sn = Math.sin(this.heading), cs = Math.cos(this.heading); this.scrape = Math.max(0, this.scrape - dt);
     for (const [f, l] of [[S.wheelbase + S.front, 1], [S.wheelbase + S.front, -1], [-S.rear, 1], [-S.rear, -1]]) {
       const w = l * S.width / 2, cx = this.x + sn * f + cs * w, cz = this.z + cs * f - sn * w;
-      const q = this.map.project(cx, cz, this.idx), over = Math.abs(q.side) - (q.half + 1.2);
+      const q = this.map.project(cx, cz, this.idx), over = Math.abs(q.side) - (q.half + 1.2 + (q.side > 0 ? this.map.room(q.s) * YARD : 0));
       if (over <= 0) continue;
       const h = this.map.headingAt(q.i), k = -Math.sign(q.side) * over;
       this.x += Math.cos(h) * k; this.z -= Math.sin(h) * k;
@@ -97,16 +98,16 @@ export class Bus {
 }
 
 // Simple driver: used by the tests and by the demo key.
-export function autopilot(bus) {
+export function autopilot(bus, stop = bus.map.length - 14) {
   const m = bus.map, L = SPEC.wheelbase, fx = bus.x + Math.sin(bus.heading) * L, fz = bus.z + Math.cos(bus.heading) * L;
   const s = m.project(fx, fz, bus.idx).s, look = 3.5 + Math.abs(bus.v) * .6, c = m.at(s + look);
   // Keep left on straights, use the whole road in tight bends.
-  const t = m.at(s + look, c.half * .45 * Math.max(0, 1 - Math.abs(c.curv) * 18));
+  const t = m.at(s + look, m.lane(s + look) * .92 * (m.yard(s + look) ? 1 / .92 : Math.max(0, 1 - Math.abs(c.curv) * 18)));
   const a = Math.atan2(t.x - bus.x, t.z - bus.z) - bus.heading, d = Math.hypot(t.x - bus.x, t.z - bus.z);
   const want = Math.atan(2 * L * Math.sin(a) / d), lock = Math.min(SPEC.maxSteer, Math.atan(L * 4.5 / Math.max(1, bus.v * bus.v)));
-  let target = 15;
-  for (let k = 0; k < 90; k += 4) { const q = m.at(s + k); target = Math.min(target, Math.sqrt(1.5 / Math.max(.002, Math.abs(q.curv)) + 2 * .8 * k)); }
-  const left = m.length - 14 - s; target = Math.min(target, left < 1 ? 0 : Math.sqrt(1.2 * left));
+  let target = m.cruise(s);
+  for (let k = 0; k < (m.mixed ? 190 : 90); k += 4) { const q = m.at(s + k), c = m.cruise(s + k); target = Math.min(target, Math.sqrt(c * c + 1.6 * k), Math.sqrt(1.5 / Math.max(.002, Math.abs(q.curv)) + 2 * .8 * k)); }
+  const left = stop - s; target = Math.min(target, left < 1 ? 0 : Math.sqrt(1.2 * left));
   bus.exhaust = bus.grade < -.025 && bus.v > target - 2;
   const e = target - bus.v;
   return { steer: want / lock, throttle: Math.max(0, Math.min(1, e * .6)), brake: target === 0 ? .5 : e < -.6 ? Math.min(.8, -e * .2) : 0 };

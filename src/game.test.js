@@ -4,8 +4,10 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { RouteMap } from './map.js';
 import { Bus, autopilot } from './bus.js';
+import { Duty } from './duty.js';
+import { Walker, toBus } from './walk.js';
 
-const json = JSON.parse(readFileSync('public/map/wai-panchgani.json', 'utf8')), bin = readFileSync('public/map/wai-panchgani.bin');
+const json = JSON.parse(readFileSync('public/map/wai-panchgani.json', 'utf8')), bin = readFileSync('public/map/wai-panchgani.dat');
 const load = rev => new RouteMap(json, new Int16Array(bin.buffer.slice(bin.byteOffset, bin.byteOffset + bin.length)), rev);
 
 test('road is drivable: grade and bend radius', () => {
@@ -51,8 +53,49 @@ test('brakes: stop from 60 km/h, fade when hot, lock when out of air', () => {
   b.place(3000); b.parked = false; for (let i = 0; i < 60; i++) { b.step(1 / 60, { brake: i % 2 }); } assert.ok(b.air < 3.5 && b.spring);
 });
 
+for (const rev of [false, true]) test(`duty: every stop served on time ${rev ? 'down' : 'up'} the ghat`, () => {
+  const m = load(rev), b = new Bus(m), d = new Duty(m, () => .5), ctl = { door: false }, lates = []; b.parked = false; let bells = 0, i = 0, waiting = d.stops.reduce((a, s) => a + s.wait, 0);
+  for (const [k, s] of d.stops.entries()) assert.ok(!k || s.s - d.stops[k - 1].s > 800, `${s.name} too close`);
+  while (!d.done && d.time < 3600) { b.step(1 / 60, d.auto(b, ctl)); for (const e of d.update(1 / 60, b, ctl.door)) if (e.bell === 2) bells++; if (d.phase === 'serve' && lates.length <= d.i) lates.push(Math.round(d.late)); }
+  console.log({ rev, lates, score: d.score, faults: d.faults, carried: d.carried, fares: d.fares, minutes: d.time / 60, at: d.stops.map(s => Math.round(s.s)) });
+  assert.ok(d.done); assert.equal(d.aboard, 0); assert.equal(d.carried, waiting); assert.equal(bells, d.stops.length - 1); assert.deepEqual(d.faults, {}); assert.equal(d.score, 100);
+});
+
+test('duty: faults for leaving early, skipping a stop and an open door', () => {
+  const m = load(), b = new Bus(m), d = new Duty(m, () => .5), run = (n, door) => { for (let i = 0; i < n; i++) d.update(.1, b, door); };
+  run(150, true); assert.equal(d.phase, 'ready'); b.v = 3; run(1, true); assert.deepEqual(d.faults, { bell: 1, door: 1 }); assert.equal(d.i, 1);
+  const off = d.stops[1].off; b.s = d.stops[1].s + 30; run(1, false); assert.equal(d.faults.missed, 1); assert.equal(d.i, 2); assert.ok(d.stops[2].off >= off); assert.equal(d.score, 78);
+});
+
+for (const rev of [false, true]) test(`missing link: real tunnels and bridges, and a clean non-stop duty ${rev ? 'down' : 'up'}`, () => {
+  const j = JSON.parse(readFileSync('public/map/missing-link.json', 'utf8')), b0 = readFileSync('public/map/missing-link.dat'), m = new RouteMap(j, new Int16Array(b0.buffer.slice(b0.byteOffset, b0.byteOffset + b0.length)), rev);
+  const long = m.spans.find(q => q.name === 'Tunnel 2'), bridge = m.spans.find(q => q.cable), km = (m.s[long.b] - m.s[long.a]) / 1000, c = m.at((m.s[bridge.a] + m.s[bridge.b]) / 2); let high = 0, steep = 0;
+  for (let i = bridge.a; i < bridge.b; i++) high = Math.max(high, m.y[i] - m.ground(m.x[i], m.z[i])); for (let i = 1; i < m.n; i++) steep = Math.max(steep, Math.abs(m.y[i] - m.y[i - 1]) / (m.s[i] - m.s[i - 1]));
+  for (let s = 2; s < m.length - 2; s += 7) { const p = m.at(s), t = m.terrain(p.x, p.z); assert.ok(p.i && m.kind[p.i] === 2 ? t > p.y + 11 : t < p.y, `ground at ${s}`); }
+  const b = new Bus(m), d = new Duty(m, () => .5), ctl = { door: false }; b.parked = false; let scrape = 0, top = 0, hot = 0; while (!d.done && d.time < 2400) { b.step(1 / 60, d.auto(b, ctl)); d.update(1 / 60, b, ctl.door); scrape += b.scrape > 0; top = Math.max(top, b.v); hot = Math.max(hot, b.temp); }
+  console.log({ km, high, steep, minutes: d.time / 60, late: d.late, top: top * 3.6, hot, scrape, faults: d.faults, score: d.score });
+  assert.ok(km > 8.7 && km < 9); assert.ok(high > 110 && high < 145); assert.ok(steep < .06); assert.ok(d.done); assert.equal(scrape, 0); assert.ok(top * 3.6 <= 81); assert.equal(d.score, 100);
+});
+
+for (const rev of [false, true]) test(`khopoli to lonavala, stand to stand: town, highway, expressway ${rev ? 'down' : 'up'}`, () => {
+  const j = JSON.parse(readFileSync('public/map/khopoli-lonavala.json', 'utf8')), b0 = readFileSync('public/map/khopoli-lonavala.dat'), m = new RouteMap(j, new Int16Array(b0.buffer.slice(b0.byteOffset, b0.byteOffset + b0.length)), rev); let steep = 0, tight = 0, where = 0;
+  for (let i = 1; i < m.n; i++) { steep = Math.max(steep, Math.abs(m.y[i] - m.y[i - 1]) / (m.s[i] - m.s[i - 1])); if (Math.abs(m.curv[i]) > tight) { tight = Math.abs(m.curv[i]); where = m.s[i]; } } assert.deepEqual([...new Set(m.zone)].sort(), [0, 1, 2]);
+  for (let s = 2; s < m.length - 2; s += 9) { const p = m.at(s), t = m.terrain(p.x, p.z); assert.ok(m.kind[p.i] === 2 ? t > p.y + 11 : t < p.y, `ground at ${s}: ${t - p.y}`); }
+  const b = new Bus(m), d = new Duty(m, () => .5), ctl = { door: false }, lates = [], hit = []; b.parked = false; let hot = 0; while (!d.done && d.time < 5400) { b.step(1 / 60, d.auto(b, ctl)); if (m.yard(b.s) > .9) assert.ok(b.side < m.at(b.s).half + 9 - 1.2, 'keeps clear of the platform and the parked buses'); d.update(1 / 60, b, ctl.door); if (b.scrape > .29) hit.push(Math.round(b.s)); hot = Math.max(hot, b.temp); if (d.phase === 'serve' && lates.length <= d.i) lates.push(Math.round(d.late)); }
+  console.log({ rev, steep, radius: 1 / tight, where, minutes: d.time / 60, lates, hot, hit: [...new Set(hit)].slice(0, 9), faults: d.faults, score: d.score, stops: d.stops.map(q => Math.round(q.s)), at: b.s });
+  assert.ok(steep < .1); assert.ok(1 / tight > 11); assert.ok(d.done); assert.equal(hit.length, 0); assert.equal(d.score, 100);
+});
+
+test('driver walks: aisle, closed door, out, round the bus without passing through it, and back in', () => {
+  const m = load(), b = new Bus(m, 300), w = new Walker(m, []), go = (n, turn, go = 1, door = true) => { let r = ''; for (let i = 0; i < n * 60 && !r; i++) r = w.step(1 / 60, { turn, go }, b, door); return r; };
+  w.heading = Math.PI; go(8, 0); assert.ok(w.inside && Math.abs(w.x) < .25 && w.z < -2.7, 'reaches the back seats'); w.heading = 0; go(8, 0); assert.ok(w.z > 5.2);
+  w.z = 5; w.heading = Math.PI / 2; assert.equal(go(3, 0, 1, false), 'shut'); assert.ok(w.inside); assert.equal(go(3, 0), 'out'); assert.ok(!w.inside && w.nearDoor(b)); assert.ok(Math.abs(w.y - b.y) < .5);
+  for (const a of [-Math.PI / 2, 0, Math.PI, 2, -2]) { w.heading = b.heading + a; for (let i = 0; i < 200; i++) { w.step(1 / 60, { go: 1, run: true }, b, true); const [x, z] = toBus(b, w.x, w.z); assert.ok(Math.abs(x) > 1.25 || z > 7.5 || z < -3.5, `inside the bus at ${x},${z}`); } }
+  const h = { v: [[w.x - 6, w.z + 2], [w.x + 6, w.z + 2], [w.x + 6, w.z + 9], [w.x - 6, w.z + 9]] }, z = w.z; w.solids = [h]; w.heading = 0; go(3, 0); assert.ok(w.z < z + 2, 'a house is solid'); w.board(); assert.ok(w.inside);
+});
+
 test('bus model has every moving part and lamp the game needs', () => {
-  const b = gunzipSync(readFileSync('public/models/lalpari.bin')), g = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString());
+  const b = gunzipSync(readFileSync('public/models/lalpari.dat')), g = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString());
   const nodes = g.nodes.map(n => n.name), mats = g.materials.map(m => m.name);
   for (const n of ['door', 'steering', 'lever', 'wiperL', 'wiperR', 'wheelFL', 'wheelFR', 'wheelRL', 'wheelRR']) assert.ok(nodes.includes(n), n);
   for (const n of g.nodes.filter(n => n.name.startsWith('wiper'))) assert.ok(n.translation[1] > 2.6, n.name + ' must hang above the windscreen');

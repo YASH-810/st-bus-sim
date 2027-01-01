@@ -1,8 +1,10 @@
 // Road + terrain geometry. Pure maths, shared by the game and the tests.
 const HASH = 40;
+export const YARD = 9;
 export class RouteMap {
   constructor(json, heights, reverse = false) {
     this.grid = json.grid; this.heights = heights; this.buildings = json.buildings; this.step = json.step;
+    this.json = json; this.stand = json.stands ?? !json.express; // real bus stands at both ends
     const n = this.n = json.road.length / 3;
     const at = i => (reverse ? n - 1 - i : i) * 3;
     this.x = Float64Array.from({ length: n }, (_, i) => json.road[at(i)]);
@@ -13,15 +15,23 @@ export class RouteMap {
     for (let i = 1; i < n; i++) this.s[i] = this.s[i - 1] + Math.hypot(this.x[i] - this.x[i - 1], this.z[i] - this.z[i - 1]);
     this.length = this.s[n - 1];
     this.places = json.places.map(p => ({ ...p, s: this.s[reverse ? n - 1 - Math.round(p.s / json.step) : Math.round(p.s / json.step)] })).sort((a, b) => a.s - b.s);
-    const curv = i => {
+    const flip = i => reverse ? n - 1 - i : i, here = s => this.s[flip(Math.min(n - 1, Math.round(s / json.step)))];
+    this.stops = json.stops; this.signs = (json.signs ?? []).map(q => ({ ...q, s: here(q.s), side: reverse ? -q.side : q.side }));
+    // Bridges (1) and tunnels (2): there the ground is left as it is, below or above the road.
+    this.kind = new Uint8Array(n); this.spans = (json.spans ?? []).map(q => { const a = Math.min(flip(q.a), flip(q.b)), b = Math.max(flip(q.a), flip(q.b)); this.kind.fill(q.k, a, b); return { ...q, a, b }; });
+    this.mouths = this.spans.filter(q => q.k === 2).flatMap(q => [this.s[q.a], this.s[q.b]]);
+    // Road type: 0 town or hill road, 1 highway carriageway, 2 expressway
+    this.zone = new Uint8Array(n).fill(json.express ? 2 : 0); for (const q of json.zones ?? []) this.zone.fill(q.k, Math.min(flip(q.a), flip(q.b)), Math.max(flip(q.a), flip(q.b)) + 1);
+    this.mixed = !!json.zones; const curv = i => {
       const a = Math.max(0, i - 2), b = Math.min(n - 1, i + 2);
       let d = this.headingAt(b) - this.headingAt(a); d = Math.atan2(Math.sin(d), Math.cos(d));
       return d / Math.max(1, this.s[b] - this.s[a]);
     };
     this.curv = Float64Array.from({ length: n }, (_, i) => curv(i));
+    this.soft = this.mixed ? 20 : 6; // samples over which the width changes
     // Ghat bends are wider than straights so an 11 m bus can get round.
-    const want = this.curv.map(c => 3.6 + Math.min(2.6, Math.abs(c) * 45));
-    this.half = want.map((_, i) => { let a = 0, c = 0; for (let k = -6; k <= 6; k++) if (i + k >= 0 && i + k < n) { a += want[i + k]; c++; } return a / c; });
+    const want = this.curv.map((c, i) => [3.6, 4.4, 8.2][this.zone[i]] + Math.min(2.6, Math.abs(c) * 45));
+    this.half = want.map((_, i) => { let a = 0, c = 0; for (let k = -this.soft; k <= this.soft; k++) if (i + k >= 0 && i + k < n) { a += want[i + k]; c++; } return a / c; });
     this.hash = new Map();
     for (let i = 0; i < n; i++) { const k = this.key(this.x[i], this.z[i]); (this.hash.get(k) ?? this.hash.set(k, []).get(k)).push(i); }
   }
@@ -37,6 +47,18 @@ export class RouteMap {
     const h0 = this.headingAt(i), dh = this.headingAt(i + 1) - h0, h = h0 + Math.atan2(Math.sin(dh), Math.cos(dh)) * t;
     return { x: L(this.x) + Math.cos(h) * side, y: L(this.y), z: L(this.z) - Math.sin(h) * side, heading: h, half: L(this.half), curv: L(this.curv), i };
   }
+  // Bus stand: a yard YARD metres wide on the left at both ends. 1 beside the platform, falling to 0 where it meets the road.
+  yard(s) { if (!this.stand) return 0; const t = Math.min(1, Math.max(0, (66 - Math.min(s, this.length - s)) / 32)); return t * t * (3 - 2 * t); }
+  room(s) { return Math.max(this.yard(s - 9), this.yard(s), this.yard(s + 9)); } // space to swing the tail
+  // Where a bus drives: metres left of the centre line. On wide roads that is the slow lane.
+  lane(s) { const h = this.at(s).half, a = this.mixed || this.json.express ? h * (.5 + .25 * Math.min(1, Math.max(0, (h - 4.6) / 3.4))) : h * .5, y = this.yard(s); return a + (h + YARD - 1.9 - a) * y; }
+  cruise(s) { const i = this.at(s).i; if (this.yard(s) > 0) return 5; return this.mixed ? Math.min(s, this.length - s) < 1800 ? 10.5 : [13, 17, 20.5][this.zone[i]] : this.json.express ? 20.5 : 15; }
+  wide(s) { return this.zone[this.at(s).i] === 2; }
+  kindAt(s) { return this.kind[this.at(s).i]; }
+  // How far inside a tunnel: 0 outside, otherwise metres to the nearest mouth.
+  depth(s) { return this.mouths.length && this.kindAt(s) === 2 ? Math.min(...this.mouths.map(m => Math.abs(m - s))) : 0; }
+  // Land cover from satellite: 1 trees, 2 shrubs, 3 grass, 4 crops, 5 built-up, 6 bare, 8 water, 0 unknown
+  cover(x, z) { const { x0, z0, cell, nx, nz } = this.grid, i = Math.round((x - x0) / cell), j = Math.round((z - z0) / cell); return this.json.cover && i >= 0 && j >= 0 && i < nx && j < nz ? this.json.cover[j * nx + i] : 0; }
   // Closest road position near index `hint`. The window stops it jumping to another hairpin leg.
   project(x, z, hint, win = 12) {
     let best = { d: Infinity };
@@ -77,7 +99,8 @@ export class RouteMap {
     let h = this.ground(x, z);
     const legs = this.legs(x, z);
     for (let k = legs.length - 1; k >= 0; k--) {
-      const q = legs[k], flat = q.half + 1.5 + cell * .75, e = Math.max(0, q.d - flat), base = q.y - .35;
+      const q = legs[k], kind = this.kind[q.i]; if (kind) { if (q.d < q.half + 4) h = kind === 2 ? Math.max(h, q.y + 12) : Math.min(h, q.y - 4); continue; }
+      const flat = q.half + 1.5 + cell * .75 + (q.side > 0 ? this.yard(q.s) * (YARD + 17) : 0), e = Math.max(0, q.d - flat), base = q.y - .35;
       h = Math.min(base + e * 1.1, Math.max(base - e * .9, h));
     }
     return h;
