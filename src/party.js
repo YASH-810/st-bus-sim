@@ -79,22 +79,21 @@ export class Party {
     if (now - (this.sentMe ?? 0) < (moved ? 98 : 1000)) return; this.sentMe = now; this.wasOn = key; this.turned = foot.heading; this.link.send({ t: 'me', p: pack({ t: now, x: foot.x, y: foot.inside ? 0 : foot.y, z: foot.z, heading: foot.heading, v: foot.v, steer: 0, pitch: 0, roll: 0, s: where, side: foot.seat, flags: POSE.indexOf(pose), aboard: 0, run: this.run }) });
   }
   // Friends as vehicles for traffic.js: { s, side, x, z ... } with the middle of the bus as the origin.
-  // `eye` is the bus being looked at; when riding, the big model is the friend's bus and my own is drawn as the others are.
+  // `eye` is the bus being looked at; when riding, the big model is the friend's bus and my own is put away.
   sync(dt, bus, model, max, clockNow) {
     const now = clock(); this.list = []; this.drawn = []; this.hosts.clear(); if (!this.room) return; const you = this.room.you, eye = this.host ?? bus;
     for (const [id, q] of this.peers) {
       const o = q.at(now, dt); if (!o) continue; const sn = Math.sin(o.heading), cs = Math.cos(o.heading), far = Math.hypot(o.x - eye.x, o.z - eye.z), gap = Math.hypot(o.x - bus.x, o.z - bus.z), away = !!(o.flags & FLAG.away) || q.silent(now) > 5000; q.still = Math.abs(o.v) < .1 ? q.still + dt : 0; o.taken = this.taken(id);
-      // Nobody can block the road: away, parked for long, or left by a driver who rides with a friend, or standing in each other at the start, buses pass through
+      // Nobody can block the road: away, parked for long, or put away while the driver rides with a friend, or standing in each other at the start, buses pass through
       const rides = this.room.players.find(p => p.id === id)?.ride; if (away || rides || q.still > 30) q.apart = false; else if (gap > NOSE + SPEC.rear + 1.5) q.apart = true;
       const c = { id, q, o, far, gap, away, rides: !!rides, kind: 'bus', len: NOSE + SPEC.rear, wide: SPEC.width, dir: 1, color: 0, pull: 1, v: o.v, s: o.s + MID, side: o.side, x: o.x + sn * MID, y: o.y + Math.sin(o.pitch) * MID, z: o.z + cs * MID, heading: o.heading, pitch: o.pitch, solid: q.apart, toot: !!(o.flags & FLAG.horn) && !q.horn }; this.list.push(c); q.horn = !!(o.flags & FLAG.horn);
-      const name = (this.room.players.find(p => p.id === id)?.name ?? '') + (away ? ' (away)' : ''); if (q.name !== name) { q.name = name; this.tag(q, name); } q.tag.visible = far < 700 && far > 4 && id !== this.aboard; q.tag.position.set(c.x, o.y + 4.1, c.z);
+      const name = (this.room.players.find(p => p.id === id)?.name ?? '') + (away ? ' (away)' : ''); if (q.name !== name) { q.name = name; this.tag(q, name); } q.tag.visible = far < 700 && far > 4 && id !== this.aboard && !rides; q.tag.position.set(c.x, o.y + 4.1, c.z);
       if (id === this.aboard) { // what the big model and the screen need to know about this bus
         const h = this.host ??= { accel: 0, v: o.v, air: 8, temp: 60, shift: 0, fade: 1, auto: true, hit: false, scrape: 0 }, kmh = Math.abs(o.v) * 3.6, gear = o.flags & FLAG.back ? -1 : 1 + [9, 17, 28, 43, 58].filter(k => kmh > k).length; h.accel += ((o.v - h.v) / dt - h.accel) * Math.min(1, dt * 5); h.shift = h.gear === gear ? Math.max(0, h.shift - dt) : .4;
         Object.assign(h, o, { id, name, away, gear, rpm: Math.max(600, kmh / [0, 13, 22, 36, 56, 74, 90][Math.abs(gear)] * 2300), parked: Math.abs(o.v) < .02, exhaust: false, grade: Math.tan(o.pitch), idx: this.map.find(o.s), steer: o.steer });
-      } else this.drawn.push(c);
+      } else if (!rides) this.drawn.push(c); // the empty bus of someone who rides with a friend is put away until they get down
     }
     if (this.aboard && !this.peers.has(this.aboard)) this.host = null;
-    if (this.host) { const sn = Math.sin(bus.heading), cs = Math.cos(bus.heading); this.drawn.push({ id: you, o: { ...bus, aboard: 0, taken: this.taken(you) }, kind: 'bus', color: 0, far: Math.hypot(bus.x - eye.x, bus.z - eye.z), x: bus.x + sn * MID, y: bus.y + Math.sin(bus.pitch) * MID, z: bus.z + cs * MID, heading: bus.heading, pitch: bus.pitch }); }
     this.hosts.set(this.host ? this.aboard : you, model.body); this.list.sort((a, b) => a.far - b.far); this.drawn.sort((a, b) => a.far - b.far); let n = 0;
     for (const c of this.drawn) if (n < max && c.far < 160) { const r = this.rigs[n] ??= model.friend(); if (!r.root.parent) this.scene.add(r.root); r.root.visible = c.near = true; r.sync(c.o, c.o.flags ?? 0, dt, clockNow); this.hosts.set(c.id, r.body); n++; } for (; n < this.rigs.length; n++) this.rigs[n].root.visible = false;
     for (const p of this.room.players) if (p.id !== you) this.person(p.id, now, dt, eye);

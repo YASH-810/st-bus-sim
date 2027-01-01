@@ -75,7 +75,7 @@ function me(dt, live) {
 }
 const doorOpen = () => party.host ? !!(party.host.flags & 1) && Math.abs(party.host.v) < .3 || party.host.away : ctl.door;
 function getDown() {
-  const h = party.host, near = foot && !foot.inside && party.list.find(c => foot.nearDoor(c.o));
+  const h = party.host, near = foot && !foot.inside && party.list.find(c => !c.rides && foot.nearDoor(c.o));
   if (!foot) { if (Math.abs(bus.v) > .3) return say('Stop before leaving the seat'); auto = false; bus.parked = true; ctl.door = true; foot = new Walker(map, world.solids); say('Parking brake on. Walk out through the front door', 3); }
   else if (h) { // in a friend's bus: sit down or stand up
     const mine = party.ride?.seat; if (foot.seat > 0) return party.ask(party.aboard, -1); if (foot.seat === 0) return foot.stand(); const i = foot.free(party.taken(party.aboard).filter(k => k || mine)); if (i < 0) return say('Walk to a free seat'); if (i === 0) return mine === 0 ? foot.sit(0) : say('That is the conductor’s seat'); return mine === 0 ? say('The conductor sits in front') : party.ask(party.aboard, i);
@@ -199,7 +199,7 @@ function drive(dt) {
   if (grip === null) turn = toward(turn, 0, dt * 7);
   wheel.style.transform = `rotate(${turn}rad)`;
   if (foot) {
-    if (party.aboard && !party.host && !party.peers.has(party.aboard)) { foot.exit(lastHost ?? bus); stepOff(); say('The driver left the room. R brings your own bus here', 5); } else if (party.host) { lastHost = party.host; if (foot.inside && !party.ride && doorOpen()) { foot.exit(party.host); stepOff(); } } foot.buses = party.list.filter(c => c.id !== party.aboard && c.gap !== undefined).map(c => c.o); if (party.host) foot.buses.push(bus);
+    if (party.aboard && !party.host && !party.peers.has(party.aboard)) { foot.exit(lastHost ?? bus); stepOff(); say('The driver left the room. R brings your own bus here', 5); } else if (party.host) { lastHost = party.host; if (foot.inside && !party.ride && doorOpen()) { foot.exit(party.host); stepOff(); } } foot.buses = party.list.filter(c => c.id !== party.aboard && !c.rides && c.gap !== undefined).map(c => c.o);
     Object.assign(input, { throttle: 0, brake: 0, steer: 0 });
     const what = foot.step(dt, { turn: Math.max(-1, Math.min(1, held('KeyA', 'ArrowLeft') - held('KeyD', 'ArrowRight') - turn / LOCK * 1.6)), go: held('KeyW', 'ArrowUp') - held('KeyS', 'ArrowDown'), run: held('ShiftLeft', 'ShiftRight') }, seen(), doorOpen());
     if (what === 'out') { snap = true; if (party.aboard) stepOff(); else say('You are on the road. Hold Shift to run', 3); } if (what === 'shut') say(party.host ? Math.abs(party.host.v) < .3 ? 'The door is closed' : 'Wait for the stop' : 'Open the door first');
@@ -268,12 +268,12 @@ function hud() {
   set('speed', String(Math.round(Math.abs(bus.v) * 3.6))); set('gear', bus.gear < 0 ? 'R' : bus.gear + (bus.auto ? 'A' : '')); set('rpm', Math.round(bus.rpm / 50) * 50 + ' rpm'); set('grade', Math.round(bus.grade * 100) + '%');
   $('hud').classList.toggle('cab', cab()); $('hud').classList.toggle('room', party.live); $('hud').classList.toggle('foot', !!foot); $('hud').classList.toggle('ride', !!h); set2(!foot ? 'Get down' : h ? foot.seat >= 0 ? 'Stand up' : 'Sit here' : foot.inside ? 'Sit down' : 'Get in'); setKey('KeyJ', party.ride?.seat === 0 ? 'Ring bell' : 'Be conductor'); setKey('KeyR', foot && party.live ? 'Bring my bus' : 'Back to road'); setKey('KeyH', foot ? 'Wave' : 'Horn', 'hold'); crew.draw(); $('air').value = bus.air; $('heat').value = bus.temp;
   document.querySelector('[data-key=KeyP]').classList.toggle('on', bus.parked); document.querySelector('[data-key=KeyX]').classList.toggle('on', bus.exhaust); document.querySelector('[data-key=KeyF]').classList.toggle('on', bus.gear < 0);
-  set('msg', performance.now() < noticeUntil ? notice : h ? h.away ? 'The driver has lost the connection. R brings your own bus here' : foot.seat >= 0 ? '' : Math.abs(h.v) < .3 && doorOpen() ? 'Door open: you can walk out' : party.ride?.seat === 0 && party.news?.phase === 'ready' ? h.flags & 1 ? 'All aboard: close the door (T)' : 'Ring the double bell (J)' : '' : foot ? foot.inside ? 'Press B to sit, or walk out through the door' : foot.nearDoor(bus) || party.list.some(c => foot.nearDoor(c.o)) ? 'Press B to get in' : '' : bus.hit ? 'You touched another vehicle' : bus.scrape ? 'Touching the parapet' : bus.air < 3.5 ? 'Low air: brakes locked, wait for pressure' : bus.fade < .85 ? 'Brakes fading: use low gear and the exhaust brake' : ctl.door && Math.abs(bus.v) > .5 ? 'Passenger door is open' : duty.hint && (duty.phase !== 'drive' || !bus.parked) ? duty.hint : bus.parked && !duty.done ? 'Release the parking brake' : '');
+  set('msg', performance.now() < noticeUntil ? notice : h ? h.away ? 'The driver has lost the connection. R brings your own bus here' : foot.seat >= 0 ? '' : Math.abs(h.v) < .3 && doorOpen() ? 'Door open: you can walk out' : party.ride?.seat === 0 && party.news?.phase === 'ready' ? h.flags & 1 ? 'All aboard: close the door (T)' : 'Ring the double bell (J)' : '' : foot ? foot.inside ? 'Press B to sit, or walk out through the door' : foot.nearDoor(bus) || party.list.some(c => !c.rides && foot.nearDoor(c.o)) ? 'Press B to get in' : '' : bus.hit ? 'You touched another vehicle' : bus.scrape ? 'Touching the parapet' : bus.air < 3.5 ? 'Low air: brakes locked, wait for pressure' : bus.fade < .85 ? 'Brakes fading: use low gear and the exhaust brake' : ctl.door && Math.abs(bus.v) > .5 ? 'Passenger door is open' : duty.hint && (duty.phase !== 'drive' || !bus.parked) ? duty.hint : bus.parked && !duty.done ? 'Release the parking brake' : '');
   for (const [k, on] of [['KeyT', h ? h.flags & 1 : ctl.door], ['KeyL', ctl.lights], ['Comma', ctl.signal > 0], ['Period', ctl.signal < 0]]) document.querySelector(`[data-key=${k}]`).classList.toggle('on', !!on);
   // Heading-up view of the next bends
   const c = mini, S = 180, k = .3, sn = Math.sin(bus.heading), cs = Math.cos(bus.heading), to = i => { const dx = map.x[i] - bus.x, dz = map.z[i] - bus.z; return [S / 2 - (dx * cs - dz * sn) * k, S * .72 - (dx * sn + dz * cs) * k]; };
   c.clearRect(0, 0, S, S); c.beginPath(); for (let i = Math.max(0, bus.idx - 120); i < Math.min(map.n, bus.idx + 220); i++) c.lineTo(...to(i)); c.lineWidth = 6; c.lineJoin = 'round'; c.strokeStyle = '#f4f1e6'; c.stroke();
-  c.fillStyle = '#2b6fd0'; for (const { x, z } of party.list) { const dx = x - bus.x, dz = z - bus.z; c.beginPath(); c.arc(S / 2 - (dx * cs - dz * sn) * k, S * .72 - (dx * sn + dz * cs) * k, 7, 0, 7); c.fill(); }
+  c.fillStyle = '#2b6fd0'; for (const { x, z, rides } of party.list) { if (rides) continue; const dx = x - bus.x, dz = z - bus.z; c.beginPath(); c.arc(S / 2 - (dx * cs - dz * sn) * k, S * .72 - (dx * sn + dz * cs) * k, 7, 0, 7); c.fill(); }
   c.fillStyle = '#e0352b'; c.beginPath(); c.moveTo(S / 2, S * .72 - 11); c.lineTo(S / 2 + 7, S * .72 + 7); c.lineTo(S / 2 - 7, S * .72 + 7); c.fill();
 }
 
@@ -309,7 +309,7 @@ let isReady; const ready = new Promise(ok => { isReady = ok; }); // the bus mode
 async function boot() {
   if (SHOT?.map) route = SHOT.map; const [loaded] = await Promise.all([loadBus(import.meta.env.BASE_URL + 'models/lalpari.dat'), load(route)]);
   model = loaded; scene.add(model.root); setTime(0);
-  isReady(); start('up'); $('resume').hidden = true; model.warm(renderer, scene, camera); renderer.setAnimationLoop(frame);
+  start('up'); $('resume').hidden = true; $('load').textContent = 'Painting the bus… the first visit takes longest'; await model.warm(renderer, scene, camera); isReady(); renderer.setAnimationLoop(frame); if (!SHOT) model.warmRest(renderer, scene, camera);
   for (const b of document.querySelectorAll('[data-dir]')) b.disabled = false;
   $('load').remove();
   if (SHOT) { // one frozen picture, for comparing levels

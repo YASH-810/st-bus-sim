@@ -169,7 +169,7 @@ export async function loadBus(url) {
   };
 
   const beam = new THREE.SpotLight('#ffe9bf', 0, 170, .55, .6, 1.5), bt = beam.target; beam.position.set(0, 1.1, F + .25); root.add(beam, bt);
-  const cabin = new THREE.PointLight('#ffe2ae', 0, 9, 1.4); cabin.position.set(0, 2.75, 2); body.add(cabin);
+  const cabin = new THREE.PointLight('#ffe2ae', 0, 9, 1.4); cabin.position.set(0, 2.75, 2); body.add(cabin); let mirrorsReady = false; const lamps = on => { beam.visible = cabin.visible = on; }; // together, so there are only two sets of shaders
   const glow = (n, hex, v) => { mats[n].emissive.set(hex); mats[n].emissiveIntensity = v; };
 
   let joined; const flat = () => {
@@ -220,17 +220,24 @@ export async function loadBus(url) {
       turn = c.signal ? turn + dt : 0; const blink = c.signal && turn % .72 < .38;
       glow('lampLeft', '#ff8a00', blink && c.signal > 0 ? 4 : 0); glow('lampRight', '#ff8a00', blink && c.signal < 0 ? 4 : 0);
       glow('lampHead', '#fff2d2', c.lights * 2.2); glow('lampTail', '#ff1a10', c.lights ? 1.3 : 0); glow('lampBrake', '#ff1a10', c.brake > .03 ? 4 : 0); glow('lampReverse', '#ffffff', g < 0 ? 2.5 : 0);
-      beam.intensity = c.lights ? (c.lights > 1 ? 900 : 480) : 0; beam.visible = c.lights > 0; bt.position.set(0, c.lights > 1 ? -1 : -2.4, F + 45); cabin.intensity = c.lights && c.night ? 2.2 : 0; cabin.visible = cabin.intensity > 0;
+      beam.intensity = c.lights ? (c.lights > 1 ? 900 : 480) : 0; lamps(c.lights > 0); bt.position.set(0, c.lights > 1 ? -1 : -2.4, F + 45); cabin.intensity = c.lights && c.night ? 2.2 : 0;
       faceMat.color.setScalar(c.night && !c.lights ? .15 : c.night ? .75 : .8);
       needles[0](Math.abs(b.v) * 3.6); needles[1](b.rpm / 100); needles[2](b.air); needles[3](b.temp);
       tell.left(blink && c.signal > 0); tell.right(blink && c.signal < 0); tell.park(b.parked); tell.air(b.air < 4.5); tell.high(c.lights > 1); tell.heat(b.temp > 300); tell.door(c.door);
       return blink;
     },
-    // Mirrors draw without tone mapping, so they need their own shaders. Build both sets while loading, not on the first look inside
-    warm(renderer, scene, camera) { root.updateMatrixWorld(true); renderer.render(scene, camera); renderer.setRenderTarget(mirrors[0].rt); renderer.render(scene, mirrors[0].cam); renderer.setRenderTarget(null); },
+    // Shaders differ by lamps on or off and by screen or mirror. Each set takes long on a first visit, so the driver builds them side by side
+    // while the page stays alive: first what the menu shows, the others behind it. Until its set is ready a mirror keeps its last picture.
+    async warm(renderer, scene, camera) { lamps(false); root.updateMatrixWorld(true); await renderer.compileAsync(scene, camera); },
+    // One shader at a time: a long queue would hold up anything new that the game needs meanwhile.
+    async warmRest(renderer, scene, camera) {
+      const build = async (on, rt) => { const seen = new Set(), list = []; scene.traverse(o => { const k = o.material && !o.isSprite && [o.material].flat().map(m => m.uuid) + !!o.isInstancedMesh + !!o.isSkinnedMesh + !!o.receiveShadow; if (k && !seen.has(k)) { seen.add(k); list.push(o); } });
+        for (const o of list) { const was = beam.visible; lamps(on); renderer.setRenderTarget(rt); const done = renderer.compileAsync(o, camera, scene); renderer.setRenderTarget(null); lamps(was); await done; } };
+      await build(false, mirrors[0].rt); mirrorsReady = true; await build(true, null); await build(true, mirrors[0].rt); return true;
+    },
     // Every other frame, and only for mirrors the driver can see. Shadows are reused from the previous main pass.
     renderMirror(renderer, scene, camera) {
-      if (++tick % 2) return; camera.updateMatrixWorld();
+      if (!mirrorsReady || ++tick % 2) return; camera.updateMatrixWorld();
       const seen = mirrors.filter(m => { m.glass.getWorldPosition(at).project(camera); return at.z < 1 && Math.abs(at.x) < 1.15 && Math.abs(at.y) < 1.3; }); if (!seen.length) return;
       const m = seen[(tick >> 1) % seen.length], auto = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false; for (const q of mirrors) q.glass.visible = false;
       renderer.setRenderTarget(m.rt); renderer.render(scene, m.cam); renderer.setRenderTarget(null); for (const q of mirrors) q.glass.visible = true; renderer.shadowMap.autoUpdate = auto;
