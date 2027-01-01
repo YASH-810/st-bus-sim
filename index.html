@@ -4,7 +4,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="description" content="Drive a Maharashtra state bus on real roads in your browser: Pasarni Ghat from Wai to Panchgani, and the Mumbai–Pune Expressway Missing Link.">
 <title>Ghat Duty: real Maharashtra bus routes</title>
-<link rel="icon" href="data:,">
+<link rel="icon" href="/icon.svg">
+<link rel="manifest" href="/app.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="stylesheet" href="/src/style.css">
 <canvas id="view"></canvas>
 <div id="hud" hidden>
@@ -25,6 +29,7 @@
     <div><button id="brake" data-hold="KeyS">Brake</button><button id="gas" data-hold="KeyW">Accel</button></div>
   </div>
 </div>
+<button id="turn" type="button"><svg viewBox="0 0 80 80" width="96" aria-hidden="true"><rect x="26" y="8" width="28" height="50" rx="5" fill="none" stroke="#fff" stroke-width="3" opacity=".45"/><rect x="12" y="40" width="54" height="30" rx="5" fill="#1f2a2e" stroke="#ffc93c" stroke-width="4"/></svg><b>फोन आडवा करा</b>Turn your phone sideways to drive</button>
 <main id="menu">
   <h1>घाट ड्युटी <span>Ghat Duty</span></h1>
   <section id="result" aria-live="polite" hidden></section>

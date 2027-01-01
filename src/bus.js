@@ -80,7 +80,7 @@ export class Bus {
     const a = this.v * yaw; // body roll spring, leaning out of the turn
     this.rollV += ((a * .012 - this.roll) * 30 - this.rollV * 6) * dt; this.roll += this.rollV * dt;
   }
-  // ponytail: parapet = a lateral limit on the four corners. Needs real collision once traffic exists.
+  // ponytail: parapet = a lateral limit on the four corners. Other vehicles are handled in traffic.js.
   contain(dt) {
     const S = SPEC, sn = Math.sin(this.heading), cs = Math.cos(this.heading); this.scrape = Math.max(0, this.scrape - dt);
     for (const [f, l] of [[S.wheelbase + S.front, 1], [S.wheelbase + S.front, -1], [-S.rear, 1], [-S.rear, -1]]) {
@@ -98,15 +98,16 @@ export class Bus {
 }
 
 // Simple driver: used by the tests and by the demo key.
-export function autopilot(bus, stop = bus.map.length - 14) {
+// `road` comes from the traffic: { cap: top speed, side: metres to move over }
+export function autopilot(bus, stop = bus.map.length - 14, { cap = Infinity, side = 0 } = {}) {
   const m = bus.map, L = SPEC.wheelbase, fx = bus.x + Math.sin(bus.heading) * L, fz = bus.z + Math.cos(bus.heading) * L;
   const s = m.project(fx, fz, bus.idx).s, look = 3.5 + Math.abs(bus.v) * .6, c = m.at(s + look);
   // Keep left on straights, use the whole road in tight bends.
-  const t = m.at(s + look, m.lane(s + look) * .92 * (m.yard(s + look) ? 1 / .92 : Math.max(0, 1 - Math.abs(c.curv) * 18)));
+  const cut = Math.max(0, 1 - Math.abs(c.curv) * 18), t = m.at(s + look, side * cut + m.lane(s + look) * .92 * (m.yard(s + look) ? 1 / .92 : cut));
   const a = Math.atan2(t.x - bus.x, t.z - bus.z) - bus.heading, d = Math.hypot(t.x - bus.x, t.z - bus.z);
   const want = Math.atan(2 * L * Math.sin(a) / d), lock = Math.min(SPEC.maxSteer, Math.atan(L * 4.5 / Math.max(1, bus.v * bus.v)));
-  let target = m.cruise(s);
-  for (let k = 0; k < (m.mixed ? 190 : 90); k += 4) { const q = m.at(s + k), c = m.cruise(s + k); target = Math.min(target, Math.sqrt(c * c + 1.6 * k), Math.sqrt(1.5 / Math.max(.002, Math.abs(q.curv)) + 2 * .8 * k)); }
+  let target = Math.min(cap, m.cruise(s));
+  for (let k = 0; k < (m.mixed ? 190 : 90); k += 4) { const c = m.cruise(s + k); target = Math.min(target, Math.sqrt(c * c + 1.6 * k), Math.sqrt(1.5 / Math.max(.002, m.bend(s + k)) + 2 * .8 * k)); }
   const left = stop - s; target = Math.min(target, left < 1 ? 0 : Math.sqrt(1.2 * left));
   bus.exhaust = bus.grade < -.025 && bus.v > target - 2;
   const e = target - bus.v;

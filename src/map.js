@@ -10,6 +10,7 @@ export class RouteMap {
     this.x = Float64Array.from({ length: n }, (_, i) => json.road[at(i)]);
     this.y = Float64Array.from({ length: n }, (_, i) => json.road[at(i) + 1]);
     this.z = Float64Array.from({ length: n }, (_, i) => json.road[at(i) + 2]);
+    this.head = Float64Array.from({ length: n }, (_, i) => { const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1); return Math.atan2(this.x[b] - this.x[a], this.z[b] - this.z[a]); });
     // Cumulative distance: smoothing shortens bends, so spacing is not exactly `step`.
     this.s = new Float64Array(n);
     for (let i = 1; i < n; i++) this.s[i] = this.s[i - 1] + Math.hypot(this.x[i] - this.x[i - 1], this.z[i] - this.z[i - 1]);
@@ -36,15 +37,16 @@ export class RouteMap {
     for (let i = 0; i < n; i++) { const k = this.key(this.x[i], this.z[i]); (this.hash.get(k) ?? this.hash.set(k, []).get(k)).push(i); }
   }
   key(x, z) { return Math.floor(x / HASH) * 100003 + Math.floor(z / HASH); }
-  headingAt(i) { const a = Math.max(0, i - 1), b = Math.min(this.n - 1, i + 1); return Math.atan2(this.x[b] - this.x[a], this.z[b] - this.z[a]); }
+  headingAt(i) { return this.head[i]; }
+  // Index of the sample just before s, and the bend there
+  find(s) { let i = Math.max(0, Math.min(this.n - 2, Math.floor(s / this.length * (this.n - 1)))); while (i < this.n - 2 && this.s[i + 1] <= s) i++; while (i && this.s[i] > s) i--; return i; }
+  bend(s) { return Math.abs(this.curv[this.find(s)]); }
   // Point on the road at distance s. side > 0 is the driver's left.
   at(s, side = 0) {
     s = Math.min(this.length - .01, Math.max(0, s));
-    let i = Math.min(this.n - 2, Math.floor(s / this.step));
-    while (this.s[i + 1] <= s) i++;
-    while (this.s[i] > s) i--;
-    const t = (s - this.s[i]) / (this.s[i + 1] - this.s[i]), L = (a) => a[i] + (a[i + 1] - a[i]) * t;
-    const h0 = this.headingAt(i), dh = this.headingAt(i + 1) - h0, h = h0 + Math.atan2(Math.sin(dh), Math.cos(dh)) * t;
+    const i = this.find(s);
+    const t = (s - this.s[i]) / (this.s[i + 1] - this.s[i]), L = a => a[i] + (a[i + 1] - a[i]) * t;
+    const h0 = this.head[i]; let dh = this.head[i + 1] - h0; if (dh > Math.PI) dh -= 2 * Math.PI; else if (dh < -Math.PI) dh += 2 * Math.PI; const h = h0 + dh * t;
     return { x: L(this.x) + Math.cos(h) * side, y: L(this.y), z: L(this.z) - Math.sin(h) * side, heading: h, half: L(this.half), curv: L(this.curv), i };
   }
   // Bus stand: a yard YARD metres wide on the left at both ends. 1 beside the platform, falling to 0 where it meets the road.
@@ -52,9 +54,9 @@ export class RouteMap {
   room(s) { return Math.max(this.yard(s - 9), this.yard(s), this.yard(s + 9)); } // space to swing the tail
   // Where a bus drives: metres left of the centre line. On wide roads that is the slow lane.
   lane(s) { const h = this.at(s).half, a = this.mixed || this.json.express ? h * (.5 + .25 * Math.min(1, Math.max(0, (h - 4.6) / 3.4))) : h * .5, y = this.yard(s); return a + (h + YARD - 1.9 - a) * y; }
-  cruise(s) { const i = this.at(s).i; if (this.yard(s) > 0) return 5; return this.mixed ? Math.min(s, this.length - s) < 1800 ? 10.5 : [13, 17, 20.5][this.zone[i]] : this.json.express ? 20.5 : 15; }
-  wide(s) { return this.zone[this.at(s).i] === 2; }
-  kindAt(s) { return this.kind[this.at(s).i]; }
+  cruise(s) { const i = this.find(s); if (this.yard(s) > 0) return 5; return this.mixed ? Math.min(s, this.length - s) < 1800 ? 10.5 : [13, 17, 20.5][this.zone[i]] : this.json.express ? 20.5 : 15; }
+  wide(s) { return this.zone[this.find(s)] === 2; }
+  kindAt(s) { return this.kind[this.find(s)]; }
   // How far inside a tunnel: 0 outside, otherwise metres to the nearest mouth.
   depth(s) { return this.mouths.length && this.kindAt(s) === 2 ? Math.min(...this.mouths.map(m => Math.abs(m - s))) : 0; }
   // Land cover from satellite: 1 trees, 2 shrubs, 3 grass, 4 crops, 5 built-up, 6 bare, 8 water, 0 unknown

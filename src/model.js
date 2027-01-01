@@ -1,5 +1,6 @@
 // Rigs public/models/lalpari.dat, a gzipped GLB (built by tools/build-bus.py). +Z is forward, +X is left.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { SPEC } from './bus.js';
 import { texture } from './world.js';
@@ -150,6 +151,14 @@ export async function loadBus(url) {
     return { rt, cam, glass };
   });
 
+  // Passengers in the seats, and the conductor. Seat rows match SEATL and SEATR in tools/build-bus.py
+  const seats = [...Array.from({ length: 8 }, (_, i) => [.74, -2.95 + i * .91]), ...Array.from({ length: 9 }, (_, i) => [-.74, -2.95 + i * .93])].flatMap(([x, z]) => [[x + Math.sign(x) * .222, z, 0], [x - Math.sign(x) * .222, z, 1]]).sort((a, b) => a[2] - b[2] || Math.sin(a[0] * 9 + a[1] * 77) - Math.sin(b[0] * 9 + b[1] * 77)); seats.unshift([.86, 6.1, 0]); // the conductor is always there, in khaki
+  const tint = (g, hex) => { const c = new THREE.Color(hex), n = g.attributes.position.count; g.setAttribute('color', new THREE.BufferAttribute(Float32Array.from({ length: n * 3 }, (_, i) => c.toArray()[i % 3]), 3)); return g; }, limb = (r, len, x, y, z, rx = 0) => new THREE.CapsuleGeometry(r, len, 3, 8).rotateX(rx).translate(x, y, z);
+  const cloth = mergeGeometries([tint(limb(.14, .3, 0, .27, -.07, -.2).scale(1.15, 1, 1), '#fff'), tint(new THREE.CapsuleGeometry(.07, .2, 3, 8).rotateZ(Math.PI / 2).translate(0, .44, -.1), '#fff'), ...[1, -1].flatMap(s => [tint(limb(.078, .36, s * .09, .04, .14, Math.PI / 2), '#6f6f78'), tint(limb(.056, .42, s * .09, -.2, .34, -.06), '#6f6f78'), tint(limb(.048, .24, s * .175, .32, -.06, -.22), '#fff'), tint(limb(.042, .2, s * .15, .15, .08, 1.3), '#fff')])]);
+  const heads = mergeGeometries([tint(new THREE.SphereGeometry(.1, 12, 9).scale(1, 1.18, 1).translate(0, .68, -.13), '#8a5638'), tint(new THREE.CylinderGeometry(.045, .05, .12, 8).translate(0, .55, -.13), '#7a4a30'), tint(new THREE.SphereGeometry(.108, 12, 9).translate(0, .71, -.155), '#1a1513'), ...[1, -1].map(s => tint(new THREE.SphereGeometry(.04, 7, 6).translate(s * .1, .12, .22), '#8a5638'))]);
+  const DRESS = ['#f1efe6', '#b8326f', '#3a68a8', '#d98a24', '#3f7d55', '#e9e2cf', '#7b4aa0', '#c9483a', '#5d6a75'], folk = [cloth, heads].map(g => { const o = new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial({ vertexColors: true }), seats.length); o.frustumCulled = false; o.count = 0; body.add(o); return o; }), put = new THREE.Object3D();
+  seats.forEach(([x, z], i) => { put.position.set(x, 1.6, z + .03); put.rotation.y = Math.sin(i * 5) * .12; put.scale.setScalar(.95 + (i * 7 % 5) * .025); put.updateMatrix(); for (const o of folk) o.setMatrixAt(i, put.matrix); folk[0].setColorAt(i, new THREE.Color(i ? DRESS[i * 4 % 9] : '#b08d57')); });
+
   const beam = new THREE.SpotLight('#ffe9bf', 0, 170, .55, .6, 1.5), bt = beam.target; beam.position.set(0, 1.1, F + .25); root.add(beam, bt);
   const cabin = new THREE.PointLight('#ffe2ae', 0, 9, 1.4); cabin.position.set(0, 2.75, 2); body.add(cabin);
   const glow = (n, hex, v) => { mats[n].emissive.set(hex); mats[n].emissiveIntensity = v; };
@@ -157,6 +166,7 @@ export async function loadBus(url) {
   let spin = 0, squat = 0, doorAt = 0, wipe = 0, turn = 0, tick = 0; const at = new THREE.Vector3(); const lx = new THREE.Vector2();
   return {
     root, body, eye: new THREE.Vector3(-.74, 2.44, 6.1), mirrors,
+    setPeople(n) { for (const o of folk) o.count = Math.min(seats.length, n + 1); },
     setBoard(from, to) {
       card.map?.dispose(); card.map = texture(704, 216, (c, w, h) => { c.fillStyle = '#e6dcc2'; c.fillRect(0, 0, w, h); c.strokeStyle = '#6b5136'; c.lineWidth = 12; c.strokeRect(0, 0, w, h); c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#c4161c'; c.font = `800 104px ${FONT}`; c.fillText(from, w * .22, h * .54, w * .38); c.fillText(to, w * .73, h * .54, w * .48); c.fillStyle = '#1d3d9c'; c.font = `700 44px ${FONT}`; c.fillText('ते', w * .44, h * .6); }, false); card.needsUpdate = true;
     },

@@ -7,7 +7,7 @@ const STOPS = [
   { name: "Harrison's Folly", mr: 'हॅरिसन फॉली', at: 8200 }, { name: 'Sherbaug', mr: 'शेरबाग', at: 10656 }, { name: 'Panchgani', mr: 'पाचगणी', at: 12864 },
 ];
 const SEATS = 44, DWELL = 40, RATE = 1.8; // seconds allowed per stop; rupees per km (game figure, not the real fare table)
-export const FAULTS = { missed: ['Missed stops', 12], left: ['Left passengers behind', 8], door: ['Moved with the door open', 5], bell: ['Left before the double bell', 5], scrape: ['Touched the parapet', 4], brake: ['Harsh braking', 3], bend: ['Too fast in a bend', 3] };
+export const FAULTS = { missed: ['Missed stops', 12], left: ['Left passengers behind', 8], door: ['Moved with the door open', 5], bell: ['Left before the double bell', 5], hit: ['Hit another vehicle', 10], scrape: ['Touched the parapet', 4], brake: ['Harsh braking', 3], bend: ['Too fast in a bend', 3] };
 export const clockText = s => `${String(Math.floor(s / 3600) % 24).padStart(2, '0')}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}`;
 
 // Nearest straight spot with level ground on the left and no building or other road leg in the way.
@@ -43,7 +43,7 @@ export class Duty {
     const out = this.out = []; this.hint = ''; if (this.done) return out;
     this.time += dt; this.t += dt; const sp = Math.abs(bus.v), gap = this.gap(bus), stop = this.stop, last = this.i === this.stops.length - 1, once = (k, on) => { if (on && !this.was[k]) this.fault(k); this.was[k] = on; };
     if (this.phase === 'drive') {
-      if (this.i && !this.called && gap < 160) { this.called = true; out.push({ bell: 1 }, { say: `Next stop: ${stop.name}` }); }
+      if (this.i && !this.called && gap < 160) { this.called = true; out.push({ bell: 1 }, { say: `Next stop: ${stop.name}`, speak: `पुढचा थांबा, ${stop.mr}` }); }
       const there = Math.abs(gap) < 9 && bus.side > bus.map.lane(stop.s) - 1.5;
       if (there && sp < .15) { this.hint = 'Open the door for passengers'; if (door) { this.phase = 'serve'; this.t = 0; this.late = this.now - stop.due; } }
       else if (gap < 60) this.hint = gap < -9 ? 'Too far past the stop: reverse a little' : 'Stop in the yellow bay on the left';
@@ -62,9 +62,9 @@ export class Duty {
       }
     } else if (sp > .5) { this.fault('bell'); this.next(); }
     else if (door) { this.hint = 'All aboard: close the door'; this.t = 0; }
-    else { this.hint = 'Wait for the double bell'; if (this.t > 1.2) { this.next(); out.push({ bell: 2 }, { say: 'Double bell: you can go' }); } }
+    else { this.hint = 'Wait for the double bell'; if (this.t > 1.2) { this.next(); out.push({ bell: 2 }, { say: 'Double bell: you can go', speak: 'चला, जाऊ द्या' }); } }
 
-    once('door', door && sp > 1.4); once('scrape', bus.scrape > 0 && sp > 1);
+    once('door', door && sp > 1.4); once('hit', !!bus.hit); once('scrape', bus.scrape > 0 && sp > 1);
     // Comfort counts only with people aboard, and at most once every 4 seconds.
     this.g += (bus.accel - this.g) * Math.min(1, dt * 4); this.calm = Math.max(0, this.calm - dt);
     const side = Math.abs(bus.v * bus.v * Math.tan(bus.steer) / SPEC.wheelbase);
@@ -72,8 +72,8 @@ export class Duty {
     return out;
   }
   // Auto driver that serves the stops too.
-  auto(bus, ctl) {
-    this.usedAuto = true; const input = autopilot(bus, this.stop.s);
+  auto(bus, ctl, road) {
+    this.usedAuto = true; const input = autopilot(bus, this.stop.s, road);
     ctl.door = this.phase === 'serve' || this.phase === 'drive' && Math.abs(this.gap(bus)) < 9 && Math.abs(bus.v) < .15;
     if (this.phase !== 'drive' || this.done) Object.assign(input, { throttle: 0, brake: .5 }); return input;
   }

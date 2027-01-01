@@ -3,6 +3,8 @@ import { RouteMap } from './map.js';
 import { World, rng } from './world.js';
 import { Fx } from './fx.js';
 import { Bus } from './bus.js';
+import { Traffic } from './traffic.js';
+import { Fleet } from './fleet.js';
 import { Duty, FAULTS, clockText } from './duty.js';
 import { loadBus } from './model.js';
 import { Sound } from './sound.js';
@@ -52,7 +54,7 @@ function mood(k) {
 }
 const ctl = { door: false, lights: 0, signal: 0, wipers: false }; let sound = null, muted = false, turned = false, clock = 0;
 const gaze = { yaw: 0, pitch: 0, drag: null };
-const data = {}; let route = 'wai-panchgani', map, world, duty, bus, model, running = false, auto = false, cam = 0, arrived = 0, notice = '', noticeUntil = 0;
+const data = {}; let route = 'wai-panchgani', map, world, duty, bus, model, traffic, fleet = new Fleet(scene), honk = false, running = false, auto = false, cam = 0, arrived = 0, notice = '', noticeUntil = 0;
 let foot = null; // the driver, when not in the seat
 const figure = person(); scene.add(figure.root); const cab = () => cam === 1 && !foot;
 const keys = new Set(), input = { throttle: 0, brake: 0, steer: 0 }, mini = $('mini').getContext('2d'), CAMS = ['Chase', 'Driver', 'Overhead'];
@@ -84,10 +86,14 @@ async function load(name) { // a route is fetched the first time it is chosen
 }
 function start(dir) {
   world?.dispose(); const { json, heights } = data[route]; $('credit').textContent = json.attribution;
-  map = new RouteMap(json, heights, dir === 'down'); world = new World(scene, map); duty = new Duty(map); world.addStops(duty.stops); parkBuses(); world.setLevel(level); fx.cut = true; $('result').hidden = true;
+  map = new RouteMap(json, heights, dir === 'down'); world = new World(scene, map); duty = new Duty(map); traffic = new Traffic(map, duty.stops, Math.random, low ? 8 : 12); world.addStops(duty.stops); parkBuses(); world.setLevel(level); fx.cut = true; $('result').hidden = true;
   foot = null; figure.root.visible = false; bus = new Bus(map); bus.parked = false; model.setBoard(map.places[0].mr, map.places.at(-1).mr); Object.assign(ctl, { door: false, signal: 0, wipers: false });
   auto = false; arrived = 0; Object.assign(input, { throttle: 0, brake: 0, steer: 0 }); world.update(bus.x, bus.z, 1500); snap = true;
 }
+// Phones: full screen and sideways. Must be called straight from a tap. iPhones refuse both, so #turn asks the player instead.
+const touch = matchMedia('(pointer:coarse)'), upright = matchMedia('(pointer:coarse) and (orientation:portrait)');
+async function sideways() { if (!touch.matches) return; try { if (!document.fullscreenElement) await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); await screen.orientation.lock('landscape'); } catch { /* not allowed here */ } }
+$('turn').onclick = sideways;
 function show(play) { running = play; $('menu').hidden = play; $('hud').hidden = !play; $('resume').hidden = play || !bus; keys.clear(); document.activeElement?.blur();
   if (play && !sound) sound = new Sound(); sound?.ctx[play && !muted ? 'resume' : 'suspend'](); }
 function press(k) {
@@ -110,7 +116,7 @@ function press(k) {
   if (k === 'KeyG') { bus.auto = !bus.auto; say(bus.auto ? 'Automatic gears' : 'Manual gears: Q and E'); }
   if (k === 'KeyE' && bus.gear > 0) bus.setGear(bus.gear + 1);
   if (k === 'KeyQ' && bus.gear > 1) bus.setGear(bus.gear - 1);
-  if (k === 'KeyR') { if (foot) { foot = null; figure.root.visible = false; } else bus.place(bus.s); snap = true; }
+  if (k === 'KeyR') { if (foot) { foot = null; figure.root.visible = false; } else { bus.place(bus.s); traffic.clear(bus.s + 2); } snap = true; }
   if (k === 'KeyO') { auto = !auto; bus.parked = bus.exhaust = false; say(auto ? 'Auto driver on' : 'You have control'); }
 }
 addEventListener('keydown', e => { if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return; if (running && /^(Arrow|Space)/.test(e.code)) e.preventDefault(); keys.add(e.code); press(e.code); });
@@ -119,6 +125,7 @@ addEventListener('blur', () => keys.clear());
 document.addEventListener('visibilitychange', () => { if (document.hidden && running) show(false); });
 for (const b of document.querySelectorAll('[data-key]')) b.onclick = () => { press(b.dataset.key); b.blur(); };
 for (const b of document.querySelectorAll('[data-dir]')) b.onclick = async () => {
+  sideways();
   const note = b.querySelector('small'), was = note.textContent, all = document.querySelectorAll('[data-dir]'); for (const q of all) q.disabled = true;
   try { if (!data[b.dataset.map]) { note.textContent = 'Loading the road…'; await load(b.dataset.map); } note.textContent = was; route = b.dataset.map; start(b.dataset.dir); show(true); } catch { note.textContent = 'Could not load. Check your connection and try again'; }
   for (const q of all) q.disabled = false;
@@ -136,7 +143,7 @@ const gripAt = e => { const r = wheel.getBoundingClientRect(); return Math.atan2
 wheel.onpointerdown = e => { wheel.setPointerCapture(e.pointerId); grip = gripAt(e); };
 wheel.onpointermove = e => { if (grip === null) return; const a = gripAt(e), d = a - grip; turn = Math.max(-LOCK, Math.min(LOCK, turn + Math.atan2(Math.sin(d), Math.cos(d)))); grip = a; };
 wheel.onpointerup = wheel.onpointercancel = () => { grip = null; };
-$('resume').onclick = () => show(true);
+$('resume').onclick = () => { sideways(); show(true); };
 
 const held = (...k) => k.some(x => keys.has(x)) ? 1 : 0, toward = (v, t, d) => v + Math.max(-d, Math.min(d, t - v));
 const doorway = new THREE.Vector3();
@@ -152,7 +159,7 @@ function drive(dt) {
     Object.assign(input, { throttle: 0, brake: 0, steer: 0 });
     const what = foot.step(dt, { turn: Math.max(-1, Math.min(1, held('KeyA', 'ArrowLeft') - held('KeyD', 'ArrowRight') - turn / LOCK * 1.6)), go: held('KeyW', 'ArrowUp') - held('KeyS', 'ArrowDown'), run: held('ShiftLeft', 'ShiftRight') }, bus, ctl.door);
     if (what === 'out') { snap = true; figure.root.visible = true; say('You are on the road. Hold Shift to run', 3); } if (what === 'shut') say('Open the door first'); if (!foot.inside) figure.move(foot, foot.v);
-  } else if (auto) Object.assign(input, duty.auto(bus, ctl));
+  } else if (auto) { const road = traffic.help(bus, dt, duty.gap(bus)); honk = road.horn; Object.assign(input, duty.auto(bus, ctl, road)); }
   else {
     const back = bus.gear < 0;
     input.throttle = toward(input.throttle, held('KeyW', 'ArrowUp'), dt * 2);
@@ -161,8 +168,10 @@ function drive(dt) {
     if (back && input.brake) input.throttle = 0;
   }
   const n = Math.ceil(dt * 90); for (let i = 0; i < n; i++) bus.step(dt / n, input);
+  if (!auto || foot) honk = false; traffic.update(dt, bus, { horn: honk || !!held('KeyH'), foot: foot && !foot.inside ? foot : null, merging: ctl.signal < 0 || map.yard(bus.s) > 0 && bus.v > .5 });
+  if (traffic.toot) sound?.toot(traffic.toot.kind, Math.hypot(traffic.toot.x - bus.x, traffic.toot.z - bus.z));
   for (const e of duty.update(dt, bus, ctl.door)) {
-    if (e.bell) sound?.bell(e.bell); if (e.say) say(e.say); if (e.board !== undefined) world.board(e.board); if (e.alight !== undefined) world.alight(e.alight);
+    if (e.bell) sound?.bell(e.bell); if (e.say) say(e.say); if (e.speak && !muted) sound?.speak(e.speak); if (e.board !== undefined) world.board(e.board); if (e.alight !== undefined) world.alight(e.alight);
     if (e.done) { auto = false; bus.parked = true; arrived = clock; say(`${duty.stop.name} reached. Duty complete!`, 4); }
   }
   world.walk(dt, model.body.localToWorld(doorway.set(1.35, 0, 5.05)));
@@ -211,7 +220,7 @@ function hud() {
   set('speed', String(Math.round(Math.abs(bus.v) * 3.6))); set('gear', bus.gear < 0 ? 'R' : bus.gear + (bus.auto ? 'A' : '')); set('rpm', Math.round(bus.rpm / 50) * 50 + ' rpm'); set('grade', Math.round(bus.grade * 100) + '%');
   $('hud').classList.toggle('cab', cab()); $('hud').classList.toggle('foot', !!foot); set2(foot ? foot.inside ? 'Sit down' : 'Get in' : 'Get down'); $('air').value = bus.air; $('heat').value = bus.temp;
   document.querySelector('[data-key=KeyP]').classList.toggle('on', bus.parked); document.querySelector('[data-key=KeyX]').classList.toggle('on', bus.exhaust); document.querySelector('[data-key=KeyF]').classList.toggle('on', bus.gear < 0);
-  set('msg', performance.now() < noticeUntil ? notice : foot ? foot.inside ? 'Press B to sit, or walk out through the door' : foot.nearDoor(bus) ? 'Press B to get in' : '' : bus.scrape ? 'Touching the parapet' : bus.air < 3.5 ? 'Low air: brakes locked, wait for pressure' : bus.fade < .85 ? 'Brakes fading: use low gear and the exhaust brake' : ctl.door && Math.abs(bus.v) > .5 ? 'Passenger door is open' : duty.hint && (duty.phase !== 'drive' || !bus.parked) ? duty.hint : bus.parked && !duty.done ? 'Release the parking brake' : '');
+  set('msg', performance.now() < noticeUntil ? notice : foot ? foot.inside ? 'Press B to sit, or walk out through the door' : foot.nearDoor(bus) ? 'Press B to get in' : '' : bus.hit ? 'You touched another vehicle' : bus.scrape ? 'Touching the parapet' : bus.air < 3.5 ? 'Low air: brakes locked, wait for pressure' : bus.fade < .85 ? 'Brakes fading: use low gear and the exhaust brake' : ctl.door && Math.abs(bus.v) > .5 ? 'Passenger door is open' : duty.hint && (duty.phase !== 'drive' || !bus.parked) ? duty.hint : bus.parked && !duty.done ? 'Release the parking brake' : '');
   for (const [k, on] of [['KeyT', ctl.door], ['KeyL', ctl.lights], ['Comma', ctl.signal > 0], ['Period', ctl.signal < 0]]) document.querySelector(`[data-key=${k}]`).classList.toggle('on', !!on);
   // Heading-up view of the next bends
   const c = mini, S = 180, k = .3, sn = Math.sin(bus.heading), cs = Math.cos(bus.heading), to = i => { const dx = map.x[i] - bus.x, dz = map.z[i] - bus.z; return [S / 2 - (dx * cs - dz * sn) * k, S * .72 - (dx * sn + dz * cs) * k]; };
@@ -224,7 +233,7 @@ const PRESETS = [['Low', 0], ['Medium', 1], ['High', 4], ['Ultra', 9]];
 let preset = matchMedia('(pointer:coarse)').matches ? 0 : 1, low, ratio, slow = 0, skip = 0, chosen = false;
 try { const p = JSON.parse(localStorage.getItem('graphics')); if (PRESETS[p]) { preset = p; chosen = true; } } catch { /* storage blocked: keep the default */ }
 function setLevel(n) { level = n; world?.setLevel(n); fx.setLevel(n); setTime(time); }
-function quality() { low = preset === 0; setLevel(PRESETS[preset][1]); ratio = Math.min(devicePixelRatio, 1.5) * (low ? .7 : 1); slow = 0; sun.castShadow = !low; $('quality').textContent = `Graphics: ${PRESETS[preset][0]}`; resize(); }
+function quality() { low = preset === 0; if (traffic) traffic.count = low ? 8 : 12; setLevel(PRESETS[preset][1]); ratio = Math.min(devicePixelRatio, 1.5) * (low ? .7 : 1); slow = 0; sun.castShadow = !low; $('quality').textContent = `Graphics: ${PRESETS[preset][0]}`; resize(); }
 $('quality').onclick = () => { chosen = true; preset = (preset + 1) % PRESETS.length; try { localStorage.setItem('graphics', preset); } catch { /* not remembered */ }
   $('quality').textContent = `Graphics: ${PRESETS[preset][0]}, preparing…`; setTimeout(quality, 60); }; // the first switch builds shaders, which can take seconds
 // Lower the resolution further on slow devices.
@@ -232,11 +241,11 @@ function resize() { renderer.setPixelRatio(ratio); renderer.setSize(innerWidth, 
 addEventListener('resize', resize); quality();
 let last = performance.now();
 function frame(now) {
-  const real = (now - last) / 1000, dt = Math.min(.05, Math.max(.001, real)); last = now;
-  if (running) { slow = real > 1 / 32 && real < .5 ? slow + 1 : Math.max(0, slow - 1); if (slow > 90 && level && !chosen) { slow = 0; setLevel(0); } // the player did not ask for more, so drop the extras first
+  const real = (now - last) / 1000, dt = Math.min(.05, Math.max(.001, real)); last = now; const live = running && !upright.matches; // wait while the phone is being turned
+  if (live) { slow = real > 1 / 32 && real < .5 ? slow + 1 : Math.max(0, slow - 1); if (slow > 90 && level && !chosen) { slow = 0; setLevel(0); } // the player did not ask for more, so drop the extras first
     else if (slow > 90 && ratio > .65) { ratio = Math.max(.65, ratio * .8); slow = 0; resize(); } drive(dt); hud(); }
-  clock += running ? dt : 0; const state = { ...ctl, night: time === 2, brake: bus.parked ? 0 : input.brake, throttle: input.throttle, horn: running && held('KeyH'), inside: cab() || !!foot?.inside };
-  state.blink = model.sync(bus, state, running ? dt : .001, clock); if (running) sound?.update(bus, state);
+  clock += live ? dt : 0; const state = { ...ctl, night: time === 2, brake: bus.parked ? 0 : input.brake, throttle: input.throttle, horn: live && (held('KeyH') || honk), rain: rain && !map.depth(bus.s), near: traffic.near, inside: cab() || !!foot?.inside };
+  fleet.sync(traffic.all, time); model.setPeople(duty.aboard); state.blink = model.sync(bus, state, live ? dt : .001, clock); if (live) sound?.update(bus, state);
   world.update(bus.x, bus.z, 5, map.depth(bus.s) > 900); view(dt); if (cab() && (!low || ++skip % 3 === 0)) model.renderMirror(renderer, scene, camera); draw(dt);
 }
 function draw(dt) {
@@ -250,13 +259,13 @@ async function boot() {
   for (const b of document.querySelectorAll('[data-dir]')) b.disabled = false;
   $('load').remove();
   if (SHOT) { // one frozen picture, for comparing levels
-    renderer.setAnimationLoop(null); window.pose = shot => { const t0 = performance.now(), q = { s: 15, cam: 0, time: 0, level: 0, rain: false, v: 0, lights: 0, yaw: 0, ...shot }; $('menu').hidden = true; rain = q.rain; ctl.lights = q.lights; bus.place(q.s); bus.parked = false; cam = q.cam; preset = 3; ratio = 1; resize(); time = q.time; setLevel(q.level); gaze.yaw = q.yaw; gaze.drag = [0, 0, 0, 0]; clock = 20; snap = true;
+    renderer.setAnimationLoop(null); window.pose = shot => { const t0 = performance.now(), q = { s: 15, cam: 0, time: 0, level: 0, rain: false, v: 0, lights: 0, yaw: 0, ...shot }; $('menu').hidden = true; rain = q.rain; ctl.lights = q.lights; bus.place(q.s); bus.parked = false; traffic.all = []; traffic.fill(bus.s, true); if (q.near) for (const [kind, dir, gap] of q.near) traffic.add(kind, dir, bus.s + gap); cam = q.cam; preset = 3; ratio = 1; resize(); time = q.time; setLevel(q.level); gaze.yaw = q.yaw; gaze.drag = [0, 0, 0, 0]; clock = 20; snap = true;
     while (world.update(bus.x, bus.z, 9e9)); const t1 = performance.now(); if (world.scenery) world.scenery.eager = true;
-    for (let i = 0; i < 8; i++) { bus.v = q.v; bus.step(1 / 60, { steer: autoSteer() }); model.sync(bus, { ...ctl, night: q.time === 2, brake: 0, throttle: 0, inside: cam === 1 }, 1 / 60, clock); snap = true; view(1 / 60); if (cam === 1) model.renderMirror(renderer, scene, camera); draw(1 / 60); clock += 1 / 60; }
+    for (let i = 0; i < 8; i++) { bus.v = q.v; bus.step(1 / 60, { steer: autoSteer() }); traffic.update(1 / 60, bus); fleet.sync(traffic.all, q.time); model.setPeople(q.people ?? 20); model.sync(bus, { ...ctl, night: q.time === 2, brake: 0, throttle: 0, inside: cam === 1 }, 1 / 60, clock); snap = true; view(1 / 60); if (cam === 1) model.renderMirror(renderer, scene, camera); draw(1 / 60); clock += 1 / 60; }
       window.took = [Math.round(t1 - t0), Math.round(performance.now() - t1)]; // ms to build, ms to draw
     }; pose(SHOT); document.title = 'shot ready'; return;
   }
-  if (import.meta.env.DEV) window.game = { get bus() { return bus; }, get foot() { return foot; }, toBus, get map() { return map; }, get world() { return world; }, get duty() { return duty; }, result, fx, setLevel, draw, set rain(v) { rain = v; setTime(time); }, set night(v) { setTime(v); }, get level() { return level; }, renderer, press, frame, camera, scene, input, drive, ctl, gaze, Sound, get model() { return model; }, get sound() { return sound; } };
+  if (import.meta.env.DEV) window.game = { get bus() { return bus; }, get foot() { return foot; }, toBus, get traffic() { return traffic; }, get map() { return map; }, get world() { return world; }, get duty() { return duty; }, result, fx, setLevel, draw, set rain(v) { rain = v; setTime(time); }, set night(v) { setTime(v); }, get level() { return level; }, renderer, press, frame, camera, scene, input, drive, ctl, gaze, Sound, get model() { return model; }, get sound() { return sound; } };
 }
 const autoSteer = () => duty.auto(bus, { door: false }).steer;
 boot().catch(e => { $('load').textContent = 'The game could not load. ' + e.message; throw e; });
