@@ -7,7 +7,8 @@ export const KINDS = {
   auto: { len: 2.7, wide: 1.35, v: [8, 10, 0], share: [2, 1, 0], slow: 3 }, bike: { len: 2, wide: .75, v: [11, 15, 0], share: [5, 3, 0], slow: 0 },
   tempo: { len: 4.6, wide: 1.7, v: [9, 15, 18], share: [2, 2, 2], slow: 3 }, truck: { len: 7.6, wide: 2.4, v: [7.5, 12, 14], share: [2, 3, 5], slow: 3 }, bus: { len: 10.6, wide: 2.45, v: [11, 16, 20], share: [1, 1, 2], slow: 0 },
 };
-const LANES = [[.5], [.5, -.5], [.75, .25, -.25, -.75]], AHEAD = 620, BEHIND = 230, TIGHT = .03, NOSE = SPEC.wheelbase + SPEC.front, MID = (NOSE - SPEC.rear) / 2;
+const LANES = [[.5], [.5, -.5], [.75, .25, -.25, -.75]], AHEAD = 620, BEHIND = 230, TIGHT = .03;
+export const NOSE = SPEC.wheelbase + SPEC.front, MID = (NOSE - SPEC.rear) / 2; // front and middle of the bus, ahead of the rear axle
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 export class Traffic {
@@ -66,6 +67,8 @@ export class Traffic {
     }
     this.all = this.all.filter(c => c.s > 6 && c.s < m.length - 6 && c.s > bus.s - BEHIND && c.s < bus.s + AHEAD + 40); this.fill(bus.s);
   }
+  // In a friends' room the other buses are the only traffic. A bump between friends is not a fault.
+  share(bus, list) { this.all = list.filter(c => c.solid); this.toot = null; this.near = list[0] ? { far: list[0].far, c: list[0] } : null; for (const c of this.all) if (c.far < 14) this.touch(bus, c); const hit = bus.hit; bus.hit = false; return hit; }
   // Two turned rectangles: push the bus out along the shallowest overlap.
   touch(bus, c) {
     const A = [Math.sin(bus.heading), Math.cos(bus.heading)], C = [Math.sin(c.heading), Math.cos(c.heading)], dx = bus.x + A[0] * MID - c.x, dz = bus.z + A[1] * MID - c.z, a = [(NOSE + SPEC.rear) / 2, SPEC.width / 2], b = [c.len / 2, c.wide / 2]; let least = Infinity, push;

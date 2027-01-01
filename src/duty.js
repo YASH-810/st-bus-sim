@@ -36,6 +36,7 @@ export class Duty {
   fault(k) { this.faults[k] = (this.faults[k] ?? 0) + 1; this.out.push({ say: FAULTS[k][0] }); }
   get score() { let n = 100 - Math.min(20, Math.floor(Math.max(0, this.late) / 60) * 4); for (const k in this.faults) n -= FAULTS[k][1] * this.faults[k]; return Math.max(0, n); }
   gap(bus) { return this.stop.s - bus.s - SPEC.wheelbase; } // the front axle stops at the line
+  join(k) { this.i = k; this.time = this.stop.due - this.start; } // begin part of the way, on time
   next() { const o = this.stop; this.i++; this.stop.off += o.off; o.off = 0; this.phase = 'drive'; this.called = false; this.t = 0; }
 
   // Returns what happened, for sound, people and messages: { bell }, { say }, { board }, { alight }, { done }

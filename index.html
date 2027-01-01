@@ -12,7 +12,7 @@
 <link rel="stylesheet" href="/src/style.css">
 <canvas id="view"></canvas>
 <div id="hud" hidden>
-  <div id="next"><b id="place"></b><span id="dist"></span><small id="duty"></small></div>
+  <div id="next"><b id="place"></b><span id="dist"></span><small id="duty"></small><small id="friends"></small></div>
   <canvas id="mini" width="180" height="180" aria-label="Route map"></canvas>
   <div id="dash">
     <div><b id="speed">0</b><small>km/h</small></div>
@@ -34,6 +34,15 @@
   <h1>घाट ड्युटी <span>Ghat Duty</span></h1>
   <section id="result" aria-live="polite" hidden></section>
   <p>Choose a real road, then work one ST duty on it. Stop in the yellow bays, open the door, and leave on the double bell.</p>
+  <section id="party" aria-label="Drive with friends">
+    <div id="lobby"><h2>मित्रांसोबत <span>Drive with friends</span></h2>
+      <label>Your name<input id="nick" maxlength="16" autocomplete="nickname" spellcheck="false"></label>
+      <button id="make" type="button">Create room</button>
+      <form id="enter"><label>Room code<input id="code" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false"></label><button id="join">Join</button></form>
+    </div>
+    <div id="room" hidden><h2>Room <b id="roomcode"></b></h2><button id="share" type="button">Share link</button><button id="leave" type="button">Leave room</button><ul id="players"></ul></div>
+    <p id="roomnote" role="status"></p>
+  </section>
   <div id="pick"></div>
   <p id="load" role="status">Loading the bus…</p>
   <button id="resume" hidden>Resume</button>

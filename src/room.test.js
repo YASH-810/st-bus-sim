@@ -1,0 +1,51 @@
+// Friends' rooms: smooth buses on bad internet, and the real room server with robot players.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { RouteMap } from './map.js';
+import { Bus, autopilot } from './bus.js';
+import { Peer, pack } from './room.js';
+import { cleanName, cleanRoute, cleanState } from '../server/rules.js';
+
+const wait = ms => new Promise(r => setTimeout(r, ms)), good = pack({ t: 1e12, x: 1, y: 2, z: 3, heading: 0, v: 5, steer: 0, pitch: 0, roll: 0, s: 10, side: 1, flags: 0, aboard: 3, run: 1 });
+
+test('a friend’s bus glides over late, uneven and lost messages, and stops when they end', () => {
+  const json = JSON.parse(readFileSync('public/map/wai-panchgani.json', 'utf8')), bin = readFileSync('public/map/wai-panchgani.dat'), map = new RouteMap(json, new Int16Array(bin.buffer.slice(bin.byteOffset, bin.byteOffset + bin.length)));
+  let seed = 7; const rand = () => (seed = seed * 16807 % 2147483647) / 2147483647, b = new Bus(map, 5200), q = new Peer(map), air = [], T0 = 1e9, SHIFT = 54321; b.parked = false; let was = null, jump = 0, err = 0, off = 0, n = 0; const truth = [];
+  for (let i = 0; i < 60 * 90; i++) {
+    const now = T0 + i * 1000 / 60; b.step(1 / 60, autopilot(b)); truth.push([b.x, b.z]);
+    if (i % 6 === 0 && rand() > .08) air.push([now + 60 + rand() * 120 + (rand() < .02 ? 400 : 0), pack({ ...b, t: now + SHIFT, flags: 0, aboard: 9, run: 1 })]);
+    air.sort((a, c) => a[0] - c[0]); while (air[0]?.[0] <= now) q.push(air.shift()[1], now);
+    const o = q.at(now, 1 / 60); if (!o || i < 240) { was = o; continue; } // the clocks differ by almost a minute
+    jump = Math.max(jump, Math.hypot(o.x - was.x, o.z - was.z) - Math.max(o.v, was.v) / 60); let d = Infinity; for (let k = i - 40; k <= i; k++) d = Math.min(d, Math.hypot(o.x - truth[k][0], o.z - truth[k][1])); err += d; off = Math.max(off, d); n++; was = o;
+  }
+  const end = q.at(T0 + 90e3 + 2500, 1 / 60), later = q.at(T0 + 90e3 + 9000, 1 / 60); console.log({ jump, meanOffPath: err / n, worstOffPath: off });
+  assert.ok(jump < .35, `jumped ${jump} m in one picture`); assert.ok(err / n < .15); assert.ok(off < 2.5); assert.ok(Math.hypot(end.x - later.x, end.z - later.z) < .5); assert.equal(later.v, 0);
+});
+
+test('only sensible names, roads and positions get through', () => {
+  assert.equal(cleanName('  <b>Amit\u202e\n  Patil</b> and a long tail'), 'bAmit Patil/b an'); assert.equal(cleanName(''), 'Driver'); assert.equal(cleanName('अमित'), 'अमित');
+  assert.equal(cleanRoute({ map: '../x', dir: 'up' }), null); assert.ok(cleanState(good)); for (const bad of [null, [], [...good, 1], good.map((v, i) => i === 5 ? 90 : v), good.map((v, i) => i === 1 ? 'x' : v), good.map((v, i) => i === 1 ? null : v)]) assert.equal(cleanState(bad), null);
+});
+
+test('room server: 8 robots, a full room, a lost line, a new leader, a removed player and an end', { timeout: 90e3 }, async () => {
+  const PORT = 8799, p = spawn(process.execPath, ['node_modules/wrangler/bin/wrangler.js', 'dev', '--port', PORT, '--persist-to', mkdtempSync(join(tmpdir(), 'room-'))], { env: { ...process.env, CI: '1' } }); let log = ''; for (const s of [p.stdout, p.stderr]) s.on('data', d => { log += d; });
+  const robot = (code, name, key, make = false) => new Promise(ok => { const ws = new WebSocket(`ws://127.0.0.1:${PORT}/room/${code}`), r = { ws, name, got: 0, from: new Set(), room: null, no: null, send: m => ws.send(typeof m === 'string' ? m : JSON.stringify(m)) }; ws.onopen = () => r.send({ t: 'hi', name, key, make }); ws.onmessage = e => { const m = JSON.parse(e.data); if (m.t === 'at') { r.got++; r.from.add(m.id); } else if (m.t === 'no') { r.no = m.why; ok(r); } else { r.room = m; ok(r); } }; ws.onerror = () => ok(r); });
+  const key = i => `robot-key-0000000${i}`;
+  try {
+    for (let i = 0; i < 160 && !/Ready on/.test(log); i++) await wait(250); assert.match(log, /Ready on/, log.slice(-600));
+    assert.equal((await fetch(`http://127.0.0.1:${PORT}/`)).status, 200, 'the game page is still served'); assert.equal((await fetch(`http://127.0.0.1:${PORT}/room/abc`)).status, 404);
+    assert.equal((await robot('NEWFUN', 'Lost', key(99))).no, 'none'); const all = [await robot('GHATSS', 'R1', key(1), true)]; assert.equal((await robot('GHATSS', 'X', key(98), true)).no, 'taken');
+    for (let i = 2; i <= 8; i++) all.push(await robot('GHATSS', 'R' + i, key(i))); assert.equal((await robot('GHATSS', 'R9', key(9))).no, 'full');
+    all[3].send({ t: 'go', route: { map: 'missing-link', dir: 'up' } }); await wait(200); assert.equal(all[0].room.route, null, 'only the leader chooses the road');
+    all[0].send({ t: 'go', route: { map: 'missing-link', dir: 'up' } }); all[0].send({ t: 'sky', sky: { time: 2, rain: true } }); await wait(300); for (const r of all) { assert.equal(r.room.route.map, 'missing-link'); assert.equal(r.room.sky.time, 2); assert.equal(r.room.players.length, 8); }
+    for (let k = 0; k < 50; k++) { for (const r of all) r.send({ t: 'at', p: good }); await wait(100); } await wait(300); for (const r of all) { assert.equal(r.from.size, 7); assert.ok(r.got > 340 && r.got <= 350, `${r.name} got ${r.got} of 350`); }
+    const n = all[1].got; for (let k = 0; k < 300; k++) all[0].send({ t: 'at', p: good }); all[0].send('not json'); all[0].send({ t: 'at', p: [1] }); all[0].send('x'.repeat(5000)); await wait(400); assert.ok(all[1].got - n <= 52, 'a flood is cut down');
+    all[0].ws.close(); const t0 = Date.now(); while (all[1].room.leader === 1 && Date.now() - t0 < 8000) await wait(20); console.log({ newLeaderAfterMs: Date.now() - t0 }); assert.equal(all[1].room.leader, all[1].room.you, 'the next player leads'); assert.ok(all[1].room.players[0].lost); const back = await robot('GHATSS', 'R1', key(1)); assert.equal(back.room.you, 1, 'the lost player gets the same place back'); assert.equal(back.room.players.length, 8);
+    await wait(1100); back.send({ t: 'kick', id: 5 }); await wait(400); assert.equal(all[4].no, 'removed'); assert.equal((await robot('GHATSS', 'R5', key(5))).no, 'removed'); assert.equal(back.room.players.length, 7);
+    all[7].ws.close(4002); await wait(300); assert.equal(back.room.players.length, 6, 'pressing Leave frees the place at once');
+  } finally { if (process.platform === 'win32') spawnSync('taskkill', ['/pid', p.pid, '/t', '/f']); else p.kill(); }
+});

@@ -10,6 +10,7 @@ __pycache__/
 # Reference pictures of other people's models: do not publish
 laalpari/
 reference/
+hirkani/
 
 # Private settings
 .env
@@ -20,3 +21,4 @@ reference/
 # System files
 .DS_Store
 Thumbs.db
+PLAN.md

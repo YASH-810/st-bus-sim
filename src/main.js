@@ -10,6 +10,7 @@ import { loadBus } from './model.js';
 import { Sound } from './sound.js';
 import { Walker, floorAt, toBus } from './walk.js';
 import { picker } from './picker.js';
+import { Party } from './party.js';
 
 // tools/shot.mjs opens the game with ?shot={...} to get the same picture every time.
 const SHOT = import.meta.env.DEV && JSON.parse(new URLSearchParams(location.search).get('shot')); if (SHOT) Math.random = rng(1);
@@ -77,24 +78,31 @@ function getDown() {
 }
 // Buses waiting at the stands share the shape of the driven bus.
 let spare; function parkBuses() {
-  if (!spare) { spare = model.root.clone(true); const drop = []; spare.traverse(o => { if (o.isLight || o.isSprite) drop.push(o); }); for (const o of drop) o.removeFromParent(); }
+  spare ??= model.spare();
   for (const q of world.parked) { const o = spare.clone(true); o.position.set(q.x, q.y, q.z); o.rotation.set(0, q.heading, 0); world.addSegment(o, q.s); }
 }
 async function load(name) { // a route is fetched the first time it is chosen
   if (data[name]) return; const get = (end, how) => fetchOk(base + name + end).then(how), [json, heights, cover] = await Promise.all([get('.json', r => r.json()), get('.dat', r => r.arrayBuffer()), get('-cover.dat', r => new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())]);
   data[name] = { json: { ...json, cover: new Uint8Array(cover) }, heights: new Int16Array(heights) };
 }
-function start(dir) {
+function start(dir, slot = 0, near = 0) {
   world?.dispose(); const { json, heights } = data[route]; $('credit').textContent = json.attribution;
-  map = new RouteMap(json, heights, dir === 'down'); world = new World(scene, map); duty = new Duty(map); traffic = new Traffic(map, duty.stops, Math.random, low ? 8 : 12); world.addStops(duty.stops); parkBuses(); world.setLevel(level); fx.cut = true; $('result').hidden = true;
-  foot = null; figure.root.visible = false; bus = new Bus(map); bus.parked = false; model.setBoard(map.places[0].mr, map.places.at(-1).mr); Object.assign(ctl, { door: false, signal: 0, wipers: false });
+  map = new RouteMap(json, heights, dir === 'down'); world = new World(scene, map); duty = new Duty(map); duty.stops[0].s += slot * 13; // in a room the buses stand one behind the other
+  traffic = new Traffic(map, duty.stops, Math.random, low ? 8 : 12); world.addStops(duty.stops); parkBuses(); world.setLevel(level); fx.cut = true; $('result').hidden = true;
+  foot = null; figure.root.visible = false; const k = duty.stops.findLastIndex((q, i) => q.s < near && i < duty.stops.length - 1); bus = new Bus(map, k > 0 ? duty.stops[k].s - 6.2 : 15 + slot * 13); if (k > 0) duty.join(k); bus.parked = false; model.setBoard(map.places[0].mr, map.places.at(-1).mr); Object.assign(ctl, { door: false, signal: 0, wipers: false });
   auto = false; arrived = 0; Object.assign(input, { throttle: 0, brake: 0, steer: 0 }); world.update(bus.x, bus.z, 1500); snap = true;
 }
+// Friends' room: the leader's choice of road and sky starts the same drive for everyone
+const party = new Party(scene, { tell: t => say(t, 3), sky: q => { if (q.time !== time || q.rain !== rain) { rain = q.rain; setTime(q.time); } },
+  end: () => { if (traffic) traffic.all = []; },
+  start: async r => { const mine = party.run; party.note('Loading the road…'); try { await Promise.all([ready, load(r.map), new Promise(ok => setTimeout(ok, 300))]); if (!party.live || party.run !== mine) return; route = r.map; map = new RouteMap(data[route].json, data[route].heights, r.dir === 'down'); party.begin(map); start(r.dir, party.slot, party.ahead()); party.panel(); show(true); } catch (e) { party.note('Could not load the road. Leave the room and join again.'); throw e; } } });
+const skyLocked = () => party.live && !party.lead;
 // Phones: full screen and sideways. Must be called straight from a tap. iPhones refuse both, so #turn asks the player instead.
 const touch = matchMedia('(pointer:coarse)'), upright = matchMedia('(pointer:coarse) and (orientation:portrait)');
 async function sideways() { if (!touch.matches) return; try { if (!document.fullscreenElement) await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); await screen.orientation.lock('landscape'); } catch { /* not allowed here */ } }
 $('turn').onclick = sideways;
-function show(play) { running = play; $('menu').hidden = play; $('hud').hidden = !play; $('resume').hidden = play || !bus; keys.clear(); document.activeElement?.blur();
+function show(play) { running = play; $('menu').hidden = play; $('hud').hidden = !play; $('resume').hidden = play || !bus || party.live && !party.room.route; keys.clear(); if (!play && party.live && bus) { bus.v = 0; bus.parked = true; party.tell(bus, ctl, { brake: 0, horn: false, aboard: duty.aboard, away: true }, true); } // the others see a parked bus
+  document.activeElement?.blur();
   if (play && !sound) sound = new Sound(); sound?.ctx[play && !muted ? 'resume' : 'suspend'](); }
 function press(k) {
   if (k === 'Escape' || k === 'KeyM') return show(!running);
@@ -109,8 +117,10 @@ function press(k) {
   if (k === 'KeyL') { ctl.lights = (ctl.lights + 1) % 3; say(['Lights off', 'Headlights: low beam', 'Headlights: high beam'][ctl.lights], 1.2); }
   if (k === 'KeyK') ctl.wipers = !ctl.wipers;
   if (k === 'Comma' || k === 'Period') { const d = k === 'Comma' ? 1 : -1; ctl.signal = ctl.signal === d ? 0 : d; turned = false; }
+  if ((k === 'KeyN' || k === 'KeyV') && skyLocked()) return say('The room leader sets the time and weather');
   if (k === 'KeyN') { setTime((time + 1) % TIMES.length); say(TIMES[time].name, 1.2); }
   if (k === 'KeyV') { rain = !rain; setTime(time); say(rain ? 'Rain' : 'Clear sky', 1.2); }
+  if ((k === 'KeyN' || k === 'KeyV') && party.live) party.link.send({ t: 'sky', sky: { time, rain } });
   if (/^Digit\d$/.test(k)) { chosen = true; setLevel(+k[5]); say(`Graphics level ${level}`, 1.2); }
   if (k === 'KeyU') { muted = !muted; sound?.ctx[muted ? 'suspend' : 'resume'](); say(muted ? 'Sound off' : 'Sound on', 1.2); }
   if (k === 'KeyG') { bus.auto = !bus.auto; say(bus.auto ? 'Automatic gears' : 'Manual gears: Q and E'); }
@@ -119,12 +129,13 @@ function press(k) {
   if (k === 'KeyR') { if (foot) { foot = null; figure.root.visible = false; } else { bus.place(bus.s); traffic.clear(bus.s + 2); } snap = true; }
   if (k === 'KeyO') { auto = !auto; bus.parked = bus.exhaust = false; say(auto ? 'Auto driver on' : 'You have control'); }
 }
-addEventListener('keydown', e => { if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return; if (running && /^(Arrow|Space)/.test(e.code)) e.preventDefault(); keys.add(e.code); press(e.code); });
+addEventListener('keydown', e => { if (e.target.tagName === 'INPUT' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return; if (running && /^(Arrow|Space)/.test(e.code)) e.preventDefault(); keys.add(e.code); press(e.code); });
 addEventListener('keyup', e => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
-document.addEventListener('visibilitychange', () => { if (document.hidden && running) show(false); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && running) show(false); if (!document.hidden) party.link && !party.link.done && party.link.check(); });
 for (const b of document.querySelectorAll('[data-key]')) b.onclick = () => { press(b.dataset.key); b.blur(); };
 for (const b of document.querySelectorAll('[data-dir]')) b.onclick = async () => {
+  if (party.live) { if (!party.lead) return party.note('The room leader chooses the road.'); sideways(); return void party.link.send({ t: 'go', route: { map: b.dataset.map, dir: b.dataset.dir } }); }
   sideways();
   const note = b.querySelector('small'), was = note.textContent, all = document.querySelectorAll('[data-dir]'); for (const q of all) q.disabled = true;
   try { if (!data[b.dataset.map]) { note.textContent = 'Loading the road…'; await load(b.dataset.map); } note.textContent = was; route = b.dataset.map; start(b.dataset.dir); show(true); } catch { note.textContent = 'Could not load. Check your connection and try again'; }
@@ -168,7 +179,7 @@ function drive(dt) {
     if (back && input.brake) input.throttle = 0;
   }
   const n = Math.ceil(dt * 90); for (let i = 0; i < n; i++) bus.step(dt / n, input);
-  if (!auto || foot) honk = false; traffic.update(dt, bus, { horn: honk || !!held('KeyH'), foot: foot && !foot.inside ? foot : null, merging: ctl.signal < 0 || map.yard(bus.s) > 0 && bus.v > .5 });
+  if (!auto || foot) honk = false; if (party.live) { if (traffic.share(bus, party.list) && Math.abs(bus.v) > .3) say('You bumped a friend’s bus', 1.5); for (const c of party.list) if (c.toot) sound?.toot('bus', c.far); } else traffic.update(dt, bus, { horn: honk || !!held('KeyH'), foot: foot && !foot.inside ? foot : null, merging: ctl.signal < 0 || map.yard(bus.s) > 0 && bus.v > .5 });
   if (traffic.toot) sound?.toot(traffic.toot.kind, Math.hypot(traffic.toot.x - bus.x, traffic.toot.z - bus.z));
   for (const e of duty.update(dt, bus, ctl.door)) {
     if (e.bell) sound?.bell(e.bell); if (e.say) say(e.say); if (e.speak && !muted) sound?.speak(e.speak); if (e.board !== undefined) world.board(e.board); if (e.alight !== undefined) world.alight(e.alight);
@@ -213,18 +224,20 @@ function view(dt) {
 }
 
 const seatKey = document.querySelector('[data-key=KeyB]'), set2 = t => { if (seatKey.textContent !== t) seatKey.textContent = t; };
+const friends = () => { const n = party.list[0], far = n && (n.far > 950 ? (n.far / 1000).toFixed(1) + ' km' : Math.round(n.far / 10) * 10 + ' m'); return n ? `${n.q.name}: ${far} ${n.s > bus.s ? 'ahead' : 'behind'}` : `Room ${party.link.code}: no friends here yet`; };
 function hud() {
   const next = duty.stop, left = Math.max(0, duty.gap(bus)), set = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; };
-  set('place', `${next.mr} ${next.name}`); set('dist', left > 950 ? (left / 1000).toFixed(1) + ' km' : Math.round(left / 5) * 5 + ' m');
+  set('place', `${next.mr} ${next.name}`); set('friends', party.live ? friends() : ''); set('dist', left > 950 ? (left / 1000).toFixed(1) + ' km' : Math.round(left / 5) * 5 + ' m');
   set('duty', `${clockText(duty.now)} · due ${clockText(next.due)} · ${duty.aboard} aboard`); $('duty').classList.toggle('late', duty.now > next.due + 60);
   set('speed', String(Math.round(Math.abs(bus.v) * 3.6))); set('gear', bus.gear < 0 ? 'R' : bus.gear + (bus.auto ? 'A' : '')); set('rpm', Math.round(bus.rpm / 50) * 50 + ' rpm'); set('grade', Math.round(bus.grade * 100) + '%');
-  $('hud').classList.toggle('cab', cab()); $('hud').classList.toggle('foot', !!foot); set2(foot ? foot.inside ? 'Sit down' : 'Get in' : 'Get down'); $('air').value = bus.air; $('heat').value = bus.temp;
+  $('hud').classList.toggle('cab', cab()); $('hud').classList.toggle('room', party.live); $('hud').classList.toggle('foot', !!foot); set2(foot ? foot.inside ? 'Sit down' : 'Get in' : 'Get down'); $('air').value = bus.air; $('heat').value = bus.temp;
   document.querySelector('[data-key=KeyP]').classList.toggle('on', bus.parked); document.querySelector('[data-key=KeyX]').classList.toggle('on', bus.exhaust); document.querySelector('[data-key=KeyF]').classList.toggle('on', bus.gear < 0);
   set('msg', performance.now() < noticeUntil ? notice : foot ? foot.inside ? 'Press B to sit, or walk out through the door' : foot.nearDoor(bus) ? 'Press B to get in' : '' : bus.hit ? 'You touched another vehicle' : bus.scrape ? 'Touching the parapet' : bus.air < 3.5 ? 'Low air: brakes locked, wait for pressure' : bus.fade < .85 ? 'Brakes fading: use low gear and the exhaust brake' : ctl.door && Math.abs(bus.v) > .5 ? 'Passenger door is open' : duty.hint && (duty.phase !== 'drive' || !bus.parked) ? duty.hint : bus.parked && !duty.done ? 'Release the parking brake' : '');
   for (const [k, on] of [['KeyT', ctl.door], ['KeyL', ctl.lights], ['Comma', ctl.signal > 0], ['Period', ctl.signal < 0]]) document.querySelector(`[data-key=${k}]`).classList.toggle('on', !!on);
   // Heading-up view of the next bends
   const c = mini, S = 180, k = .3, sn = Math.sin(bus.heading), cs = Math.cos(bus.heading), to = i => { const dx = map.x[i] - bus.x, dz = map.z[i] - bus.z; return [S / 2 - (dx * cs - dz * sn) * k, S * .72 - (dx * sn + dz * cs) * k]; };
   c.clearRect(0, 0, S, S); c.beginPath(); for (let i = Math.max(0, bus.idx - 120); i < Math.min(map.n, bus.idx + 220); i++) c.lineTo(...to(i)); c.lineWidth = 6; c.lineJoin = 'round'; c.strokeStyle = '#f4f1e6'; c.stroke();
+  c.fillStyle = '#2b6fd0'; for (const { x, z } of party.list) { const dx = x - bus.x, dz = z - bus.z; c.beginPath(); c.arc(S / 2 - (dx * cs - dz * sn) * k, S * .72 - (dx * sn + dz * cs) * k, 7, 0, 7); c.fill(); }
   c.fillStyle = '#e0352b'; c.beginPath(); c.moveTo(S / 2, S * .72 - 11); c.lineTo(S / 2 + 7, S * .72 + 7); c.lineTo(S / 2 - 7, S * .72 + 7); c.fill();
 }
 
@@ -241,31 +254,34 @@ function resize() { renderer.setPixelRatio(ratio); renderer.setSize(innerWidth, 
 addEventListener('resize', resize); quality();
 let last = performance.now();
 function frame(now) {
+  if (!running && now - last < 120) return; // behind the menu a few pictures a second are enough: saves battery
   const real = (now - last) / 1000, dt = Math.min(.05, Math.max(.001, real)); last = now; const live = running && !upright.matches; // wait while the phone is being turned
   if (live) { slow = real > 1 / 32 && real < .5 ? slow + 1 : Math.max(0, slow - 1); if (slow > 90 && level && !chosen) { slow = 0; setLevel(0); } // the player did not ask for more, so drop the extras first
     else if (slow > 90 && ratio > .65) { ratio = Math.max(.65, ratio * .8); slow = 0; resize(); } drive(dt); hud(); }
   clock += live ? dt : 0; const state = { ...ctl, night: time === 2, brake: bus.parked ? 0 : input.brake, throttle: input.throttle, horn: live && (held('KeyH') || honk), rain: rain && !map.depth(bus.s), near: traffic.near, inside: cab() || !!foot?.inside };
-  fleet.sync(traffic.all, time); model.setPeople(duty.aboard); state.blink = model.sync(bus, state, live ? dt : .001, clock); if (live) sound?.update(bus, state);
+  party.sync(dt, bus, model, camera, low ? 2 : 4, clock + now / 1000); party.tell(bus, ctl, { brake: state.brake, horn: state.horn, aboard: duty.aboard, away: !live });
+  fleet.sync(party.live ? party.list.filter(c => !c.near) : traffic.all, time); model.setPeople(duty.aboard); model.setNear(state.inside || !!foot); state.blink = model.sync(bus, state, live ? dt : .001, clock); if (live) sound?.update(bus, state);
   world.update(bus.x, bus.z, 5, map.depth(bus.s) > 900); view(dt); if (cab() && (!low || ++skip % 3 === 0)) model.renderMirror(renderer, scene, camera); draw(dt);
 }
 function draw(dt) {
   const t = { ...TIMES[time], ...level >= 3 && LOOK[time] }, night = [0, .55, 1][time], sc = world.scenery; if (sc && level >= 1) sc.update(camera, bus.s, scene.fog.color, sky.material.uniforms.b.value, level >= 6 ? night : 0);
   fx.render(scene, camera, { level, night, rain: rain && !map.depth(bus.s), time: clock, haze: scene.fog.color, lamps: sc?.lamps ?? [], lights: ctl.lights, root: model.root, speed: bus.v, inside: cab() || !!foot?.inside, cheap: preset < 3, floor: bus.y, hide: level >= 5 && sc ? [...[...sc.segs.values()].flatMap(g => g.children.slice(0, 1)), ...[...world.chunks.values()].map(c => c.o)] : [], dt });
 }
+let isReady; const ready = new Promise(ok => { isReady = ok; }); // the bus model has loaded
 async function boot() {
   if (SHOT?.map) route = SHOT.map; const [loaded] = await Promise.all([loadBus(import.meta.env.BASE_URL + 'models/lalpari.dat'), load(route)]);
   model = loaded; scene.add(model.root); setTime(0);
-  start('up'); $('resume').hidden = true; model.warm(renderer, scene, camera); renderer.setAnimationLoop(frame);
+  isReady(); start('up'); $('resume').hidden = true; model.warm(renderer, scene, camera); renderer.setAnimationLoop(frame);
   for (const b of document.querySelectorAll('[data-dir]')) b.disabled = false;
   $('load').remove();
   if (SHOT) { // one frozen picture, for comparing levels
     renderer.setAnimationLoop(null); window.pose = shot => { const t0 = performance.now(), q = { s: 15, cam: 0, time: 0, level: 0, rain: false, v: 0, lights: 0, yaw: 0, ...shot }; $('menu').hidden = true; rain = q.rain; ctl.lights = q.lights; bus.place(q.s); bus.parked = false; traffic.all = []; traffic.fill(bus.s, true); if (q.near) for (const [kind, dir, gap] of q.near) traffic.add(kind, dir, bus.s + gap); cam = q.cam; preset = 3; ratio = 1; resize(); time = q.time; setLevel(q.level); gaze.yaw = q.yaw; gaze.drag = [0, 0, 0, 0]; clock = 20; snap = true;
     while (world.update(bus.x, bus.z, 9e9)); const t1 = performance.now(); if (world.scenery) world.scenery.eager = true;
-    for (let i = 0; i < 8; i++) { bus.v = q.v; bus.step(1 / 60, { steer: autoSteer() }); traffic.update(1 / 60, bus); fleet.sync(traffic.all, q.time); model.setPeople(q.people ?? 20); model.sync(bus, { ...ctl, night: q.time === 2, brake: 0, throttle: 0, inside: cam === 1 }, 1 / 60, clock); snap = true; view(1 / 60); if (cam === 1) model.renderMirror(renderer, scene, camera); draw(1 / 60); clock += 1 / 60; }
+    for (let i = 0; i < 8; i++) { bus.v = q.v; bus.step(1 / 60, { steer: autoSteer() }); traffic.update(1 / 60, bus); fleet.sync(traffic.all, q.time); model.setPeople(q.people ?? 20); model.setNear(q.full ?? cam === 1); model.sync(bus, { ...ctl, night: q.time === 2, brake: 0, throttle: 0, inside: cam === 1 }, 1 / 60, clock); snap = true; view(1 / 60); if (cam === 1) model.renderMirror(renderer, scene, camera); draw(1 / 60); clock += 1 / 60; }
       window.took = [Math.round(t1 - t0), Math.round(performance.now() - t1)]; // ms to build, ms to draw
     }; pose(SHOT); document.title = 'shot ready'; return;
   }
-  if (import.meta.env.DEV) window.game = { get bus() { return bus; }, get foot() { return foot; }, toBus, get traffic() { return traffic; }, get map() { return map; }, get world() { return world; }, get duty() { return duty; }, result, fx, setLevel, draw, set rain(v) { rain = v; setTime(time); }, set night(v) { setTime(v); }, get level() { return level; }, renderer, press, frame, camera, scene, input, drive, ctl, gaze, Sound, get model() { return model; }, get sound() { return sound; } };
+  if (import.meta.env.DEV) window.game = { get bus() { return bus; }, get foot() { return foot; }, toBus, get traffic() { return traffic; }, get map() { return map; }, get world() { return world; }, get duty() { return duty; }, result, fx, party, setLevel, draw, set rain(v) { rain = v; setTime(time); }, set night(v) { setTime(v); }, get level() { return level; }, renderer, press, frame, camera, scene, input, drive, ctl, gaze, Sound, get model() { return model; }, get sound() { return sound; } };
 }
 const autoSteer = () => duty.auto(bus, { door: false }).steer;
 boot().catch(e => { $('load').textContent = 'The game could not load. ' + e.message; throw e; });

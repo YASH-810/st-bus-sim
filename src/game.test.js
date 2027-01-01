@@ -96,6 +96,8 @@ test('driver walks: aisle, closed door, out, round the bus without passing throu
 
 test('bus model has every moving part and lamp the game needs', () => {
   const b = gunzipSync(readFileSync('public/models/lalpari.dat')), g = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString());
+  const far = new Uint32Array(Uint8Array.from(gunzipSync(readFileSync('public/models/lalpari-far.dat'))).buffer), counts = []; for (let i = 0; i < far.length; i += 2 + far[i + 1]) { counts.push(far[i]); assert.ok(far.subarray(i + 2, i + 2 + far[i + 1]).every(v => v < far[i])); }
+  const order = []; const visit = i => { for (const p of g.meshes[g.nodes[i].mesh]?.primitives ?? []) order.push(g.accessors[p.attributes.POSITION].count); for (const c of g.nodes[i].children ?? []) visit(c); }; g.scenes[0].nodes.forEach(visit); assert.deepEqual(counts, order, 'run tools/build-far.mjs again');
   const nodes = g.nodes.map(n => n.name), mats = g.materials.map(m => m.name);
   for (const n of ['door', 'steering', 'lever', 'wiperL', 'wiperR', 'wheelFL', 'wheelFR', 'wheelRL', 'wheelRR']) assert.ok(nodes.includes(n), n);
   for (const n of g.nodes.filter(n => n.name.startsWith('wiper'))) assert.ok(n.translation[1] > 2.6, n.name + ' must hang above the windscreen');

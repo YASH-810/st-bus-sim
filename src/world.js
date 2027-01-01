@@ -350,5 +350,5 @@ export class World {
     }
     return todo.length;
   }
-  dispose() { this.scene.remove(this.root); this.root.traverse(o => { o.geometry?.dispose(); }); }
+  dispose() { this.scene.remove(this.root); this.root.traverse(o => { if (!o.geometry?.userData.shared) o.geometry?.dispose(); }); }
 }

@@ -62,9 +62,13 @@ function weather(mat, ao, kind, off = [0, 0, 0]) {
 
 export async function loadBus(url) {
   const unpack = async () => { const r = await fetch(url); if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`); return new GLTFLoader().parseAsync(await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(), ''); };
-  const [{ scene: g }, ao] = await Promise.all([unpack(), new THREE.TextureLoader().loadAsync(url.replace('.dat', '-ao.jpg'))]), root = new THREE.Group(), body = new THREE.Group(), part = n => g.getObjectByName(n);
+  const light = async () => { const r = await fetch(url.replace('.dat', '-far.dat')); if (!r.ok) throw new Error('no light model'); return new Uint32Array(await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()); };
+  const [{ scene: g }, far, ao] = await Promise.all([unpack(), light().catch(() => null), new THREE.TextureLoader().loadAsync(url.replace('.dat', '-ao.jpg'))]), root = new THREE.Group(), body = new THREE.Group(), part = n => g.getObjectByName(n);
   root.rotation.order = 'YXZ'; root.add(body); body.add(g);
   const mats = {}; g.traverse(o => { if (o.isMesh) { mats[o.material.name] = o.material; o.castShadow = o.material.name !== 'glass' && o.material.name !== 'tint'; o.receiveShadow = true; } });
+  // Fewer triangles for outside views: same vertices, shorter index list (tools/build-far.mjs)
+  const detail = []; let cut = 0; if (far) g.traverse(o => { if (!o.isMesh) return; const q = o.geometry, n = far[cut], k = far[cut + 1]; if (n === q.attributes.position.count) detail.push([q, q.index, new THREE.BufferAttribute(far.slice(cut + 2, cut + 2 + k), 1)]); cut += 2 + k; });
+  let near = true; for (const [q] of detail) q.userData.shared = true;
   ao.flipY = false; ao.anisotropy = 4;
   const KIND = { red: 'paint', band: 'paint', black: 'metal', white: 'inside', pole: 'metal', mesh: 'metal', chrome: 'metal', bronze: 'metal', under: 'green', wicker: 'wicker', strap: 'inside', tread: 'tread', weave: 'inside', hide: 'inside', back: 'dark', knob: 'plain', fabric: 'fabric', yellow: 'paint', rim: 'rubber', rubber: 'rubber', steel: 'rubber', seat: 'seat', lining: 'green', floor: 'grit', rexine: 'metal', headrest: 'inside', olive: 'green', dash: 'dark', grille: 'dark', perf: 'perf', alu: 'metal', frame: 'dark', gold: 'paint', sky: 'plain', lamp: 'plain', wheel: 'metal', boot: 'dark', teal: 'plain', pedal: 'metal' };
   const MATT = new Set(['floor', 'headrest', 'rubber', 'white', 'mesh', 'under', 'wicker', 'strap', 'weave', 'perf', 'fabric']); // matt surfaces use the cheaper lighting
@@ -163,9 +167,36 @@ export async function loadBus(url) {
   const cabin = new THREE.PointLight('#ffe2ae', 0, 9, 1.4); cabin.position.set(0, 2.75, 2); body.add(cabin);
   const glow = (n, hex, v) => { mats[n].emissive.set(hex); mats[n].emissiveIntensity = v; };
 
+  let joined; const flat = () => {
+    if (joined) return joined; root.updateMatrixWorld(true); const few = new Map(detail.map(([q, , i]) => [q, i])), moving = [door, ...wheels.map(w => w.o)], out = new THREE.Group(), v = new THREE.Vector3(), nm = new THREE.Matrix3(), m4 = new THREE.Matrix4(); out.rotation.order = 'YXZ';
+    const join = (top, name) => {
+      const sets = new Map(), inv = top.matrixWorld.clone().invert(), group = new THREE.Group(); group.name = name; group.rotation.order = 'YXZ';
+      const walk = o => {
+        if (o !== top && moving.includes(o) || o === pod || o.isInstancedMesh || o.isSprite) return; for (const c of o.children) walk(c); if (!o.isMesh) return;
+        const g = o.geometry, idx = few.get(g) ?? g.index, used = new Map(), index = Array.from(idx.array, i => used.get(i) ?? (used.set(i, used.size), used.size - 1)), q = new THREE.BufferGeometry(), names = Object.keys(g.attributes).sort(), M = m4.multiplyMatrices(inv, o.matrixWorld); nm.getNormalMatrix(M);
+        for (const n of names) { const a = g.attributes[n], k = a.itemSize, arr = new Float32Array(used.size * k); for (const [i, j] of used) { if (n === 'position' || n === 'normal') { v.fromBufferAttribute(a, i); if (n === 'normal') v.applyNormalMatrix(nm); else v.applyMatrix4(M); v.toArray(arr, j * 3); } else for (let e = 0; e < k; e++) arr[j * k + e] = a.getComponent(i, e); } q.setAttribute(n, new THREE.BufferAttribute(arr, k)); } q.setIndex(index);
+        const mat = o.material, key = (mat.name && mats[mat.name] !== mat ? mat.name : mat.uuid) + names.map(n => n + g.attributes[n].itemSize); (sets.get(key) ?? sets.set(key, { mat, cast: o.castShadow, list: [] }).get(key)).list.push(q);
+      }; walk(top);
+      for (const { mat, cast, list } of sets.values()) { const g = mergeGeometries(list), o = new THREE.Mesh(g, mat); g.userData.shared = true; o.castShadow = cast; o.receiveShadow = true; group.add(o); } return group;
+    };
+    const shell = join(body, 'flatBody'), gate = join(door, 'flatDoor'); gate.position.copy(door.position); shell.add(gate); out.add(shell); wheels.forEach((w, i) => { const q = join(w.o, 'flatWheel' + i); q.position.copy(w.o.position); out.add(q); }); return joined = out;
+  };
   let spin = 0, squat = 0, doorAt = 0, wipe = 0, turn = 0, tick = 0; const at = new THREE.Vector3(); const lx = new THREE.Vector2();
   return {
     root, body, eye: new THREE.Vector3(-.74, 2.44, 6.1), mirrors,
+    setNear(on) { if (on !== near) { near = on; for (const [q, full, few] of detail) q.setIndex(on ? full : few); } },
+    // A light copy for parked buses. Its parts are joined by material, so one costs tens of draw calls instead of hundreds.
+    spare() { return flat().clone(true); },
+    // A friend's bus: the same, with its own wheels, door, lamps and people. No beams, which would be costly.
+    friend() {
+      const o = this.spare(), own = {}, get = n => o.getObjectByName(n), shell = get('flatBody'), gate = get('flatDoor'), rolls = wheels.map((w, i) => get('flatWheel' + i)), crowd = folk.map(f => f.clone()); shell.add(...crowd); let at = 0, roll = 0;
+      o.traverse(m => { const n = m.material?.name; if (/^lamp(Left|Right|Head|Tail|Brake|Reverse)$/.test(n)) m.material = own[n] ??= m.material.clone(); }); const lit = (n, hex, v) => { own[n].emissive.set(hex); own[n].emissiveIntensity = v; };
+      return { root: o, sync(b, f, dt, time) { // f = flags from room.js
+        o.position.set(b.x, b.y, b.z); o.rotation.set(-b.pitch, b.heading, 0); shell.rotation.z = b.roll; roll += b.v * dt / SPEC.tyre; rolls.forEach((q, i) => { q.rotation.x = roll; if (wheels[i].front) q.rotation.y = b.steer; });
+        at += Math.max(-dt * 1.3, Math.min(dt * 1.3, (f & 1) - at)); gate.rotation.y = -1.7 * at * at * (3 - 2 * at); const blink = time % .72 < .38; for (const q of crowd) q.count = Math.min(seats.length, b.aboard + 1);
+        lit('lampLeft', '#ff8a00', f & 8 && blink ? 4 : 0); lit('lampRight', '#ff8a00', f & 16 && blink ? 4 : 0); lit('lampHead', '#fff2d2', f & 4 ? 4.4 : f & 2 ? 2.2 : 0); lit('lampTail', '#ff1a10', f & 6 ? 1.3 : 0); lit('lampBrake', '#ff1a10', f & 32 ? 4 : 0); lit('lampReverse', '#ffffff', f & 256 ? 2.5 : 0);
+      } };
+    },
     setPeople(n) { for (const o of folk) o.count = Math.min(seats.length, n + 1); },
     setBoard(from, to) {
       card.map?.dispose(); card.map = texture(704, 216, (c, w, h) => { c.fillStyle = '#e6dcc2'; c.fillRect(0, 0, w, h); c.strokeStyle = '#6b5136'; c.lineWidth = 12; c.strokeRect(0, 0, w, h); c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#c4161c'; c.font = `800 104px ${FONT}`; c.fillText(from, w * .22, h * .54, w * .38); c.fillText(to, w * .73, h * .54, w * .48); c.fillStyle = '#1d3d9c'; c.font = `700 44px ${FONT}`; c.fillText('ते', w * .44, h * .6); }, false); card.needsUpdate = true;

@@ -7,14 +7,17 @@
     "dev": "vite --port 5180 --strictPort",
     "build": "vite build",
     "preview": "vite preview --port 5181 --strictPort",
+    "room": "wrangler dev --port 8787",
     "map": "node tools/build-map.mjs",
     "test": "node --test"
   },
   "dependencies": {
+    "recast-navigation": "^0.44.0",
     "three": "^0.188.0"
   },
   "devDependencies": {
     "geotiff": "^3.0.5",
-    "vite": "^8.4.6"
+    "vite": "^8.4.6",
+    "wrangler": "^4.177.0"
   }
 }
