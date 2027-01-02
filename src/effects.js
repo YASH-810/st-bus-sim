@@ -20,7 +20,7 @@ export class Puffs {
     const v = Math.abs(bus.v), load = on.throttle * (bus.rpm ?? 900) / 2000, edge = Math.abs(bus.side) > on.half - 1.5;
     if (bus.rpm) this.emit('smoke', 2 + load * 26, dt, root, [-.9, .45, -3.2], { c: [.13, .125, .12], a: .1 + load * .3, s: .35, grow: 1.5, life: 1.6, up: .7 });
     if (!on.rain && v > 4) for (const s of [1, -1]) this.emit('dust' + s, (edge && s * bus.side > 0 ? 26 : 3) * Math.min(1, v / 12), dt, root, [s * 1.1, .2, -.4], { c: [.62, .5, .36], a: edge && s * bus.side > 0 ? .34 : .1, s: .6, grow: 1.9, life: 1.9, up: .35 });
-    if (bus.temp > 320) for (const s of [1, -1]) for (const z of [0, 5.5]) this.emit('hot' + s + z, (bus.temp - 320) / 14, dt, root, [s * 1.15, .5, z], { c: [.8, .8, .8], a: .2, s: .35, grow: 1.2, life: 1.5, up: 1 });
+    if (bus.temp > 320) for (const s of [1, -1]) for (const z of [0, 5.5]) this.emit('hot' + s + z, (bus.temp - 320) / 14, dt, root, [s * 1.35, .5, z], { c: [.8, .8, .8], a: .45, s: .5, grow: 1.9, life: 1.9, up: .9 });
     this.list = this.list.filter(q => (q.t += dt) < q.life); this.o.visible = this.list.length > 0; this.list.forEach((q, i) => { const k = q.t / q.life; q.x += q.vx * dt; q.z += q.vz * dt; q.y += q.up * dt; this.p.set([q.x, q.y, q.z], i * 3); this.c.set([...q.c, q.a * (1 - k) * Math.min(1, k * 8)], i * 4); this.z[i] = q.s + q.grow * k; });
     const g = this.o.geometry; g.setDrawRange(0, this.list.length); for (const k of ['position', 'tone', 'size']) g.attributes[k].needsUpdate = true; this.o.material.uniforms.px.value = height * camera.projectionMatrix.elements[5] / 2; this.o.material.uniforms.light.value = [1, .6, .12][on.night];
   }
