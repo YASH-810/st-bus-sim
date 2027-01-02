@@ -52,9 +52,18 @@ export function stateMap(canvas, { routes, onRoute, onView }) {
     clearTimeout(timer); timer = setTimeout(label, 120); onView?.(v); draw();
   }
 
+  // The ground is drawn once when the map stops, half a view wider than needed. While it moves that picture is moved, as far as it reaches.
+  let snap = null; const PAD = .25;
   function paint() {
     raf = 0; if (!w) return;
-    const s = scaleOf(v.k, w, h), k = v.k, grow = (a, b) => a + (b - a) * Math.min(1, Math.log(k) / Math.log(24));
+    const s = scaleOf(v.k, w, h), pw = Math.round(w * PAD), ph = Math.round(h * PAD);
+    if (!timer && !glideRaf) { snap ??= { c: document.createElement('canvas') }; const { c } = snap, W2 = Math.round((w + 2 * pw) * dpr), H2 = Math.round((h + 2 * ph) * dpr); if (c.width !== W2 || c.height !== H2) { c.width = W2; c.height = H2; } Object.assign(snap, { v, s, w: w + 2 * pw, h: h + 2 * ph }); ground(c.getContext('2d'), snap.w, snap.h, s); }
+    const f = snap ? s / snap.s : 0, l = f && w / 2 + (snap.v.x - v.x) * s - snap.w * f / 2, t = f && h / 2 + (snap.v.y - v.y) * s - snap.h * f / 2;
+    if (f > .4 && f < 2.5 && l <= .5 && t <= .5 && l + snap.w * f >= w - .5 && t + snap.h * f >= h - .5) { ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.drawImage(snap.c, l, t, snap.w * f, snap.h * f); } else ground(ctx, w, h, s);
+    marks();
+  }
+  function ground(ctx, w, h, s) {
+    const k = v.k, grow = (a, b) => a + (b - a) * Math.min(1, Math.log(k) / Math.log(24));
     const line = (path, colour, width, dash) => { ctx.strokeStyle = colour; ctx.lineWidth = width / s; ctx.setLineDash(dash ? dash.map(d => d / s) : []); ctx.stroke(path); };
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = '#f3f1ea'; ctx.fillRect(0, 0, w, h);
     ctx.setTransform(dpr * s, 0, 0, dpr * s, dpr * (w / 2 - v.x * s), dpr * (h / 2 - v.y * s)); ctx.lineJoin = ctx.lineCap = 'round';
@@ -72,7 +81,10 @@ export function stateMap(canvas, { routes, onRoute, onView }) {
     ctx.lineCap = 'round'; line(land, '#6b5a78', 2);
     for (const r of mine) if (r.id !== chosen) { line(r.path, '#fff', 8); line(r.path, '#c8281e', 5); }
     const on = mine.find(r => r.id === chosen); if (on) { line(on.path, '#14201f', 10); line(on.path, '#ffc93c', 6); }
-    ctx.setLineDash([]); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.setLineDash([]);
+  }
+  function marks() {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     drawShields(ctx, signs); drawLabels(ctx, placed);
     for (const g of clusters(pins(), 30)) {
       ctx.beginPath(); ctx.arc(g.x, g.y, many(g) ? 13 : 7, 0, 7); ctx.fillStyle = '#c8281e'; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5; ctx.stroke();
