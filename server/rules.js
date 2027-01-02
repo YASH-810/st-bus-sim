@@ -1,7 +1,15 @@
 // What a room accepts from a player. Shared with the game and the tests. Everything from the network goes through here.
 export const MAX = 8, ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ', CODE = /^[A-HJ-NP-Z]{6}$/; // no I or O: they look like 1 and 0
-export const MAPS = ['wai-panchgani', 'khopoli-lonavala', 'missing-link', 'tamhini-ghat'];
-export const cleanName = s => mild([...String(s ?? '').normalize('NFC').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}<>]/gu, '').replace(/\s+/g, ' ').trim()].slice(0, 16).join('')) || 'Driver';
+export const KM = { 'wai-panchgani': 12.9, 'khopoli-lonavala': 48.4, 'missing-link': 17.9, 'tamhini-ghat': 19.1 }, MAPS = Object.keys(KM);
+export function rng(seed) { return () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+export const today = (t = Date.now()) => new Date(t + 19800e3).toISOString().slice(0, 10); // the day in India
+// The duty of the day: the same road, sky and traffic for everyone
+export function daily(day = today()) {
+  const seed = [...day].reduce((a, c) => Math.imul(a ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261), r = rng(seed), wet = [6, 7, 8, 9].includes(+day.slice(5, 7)), maps = MAPS.filter(m => m !== 'khopoli-lonavala'); // that one takes an hour
+  return { day, seed, map: maps[r() * maps.length | 0], dir: r() < .5 ? 'up' : 'down', time: [0, 0, 1, 2][r() * 4 | 0], rain: r() < (wet ? .7 : .2) };
+}
+const line = (s, n) => mild([...String(s ?? '').normalize('NFC').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}<>]/gu, '').replace(/\s+/g, ' ').trim()].slice(0, n).join(''));
+export const cleanName = s => line(s, 16) || 'Driver', cleanClub = s => line(s, 24);
 export const cleanRoute = r => r && MAPS.includes(r.map) && ['up', 'down'].includes(r.dir) ? { map: r.map, dir: r.dir, convoy: !!r.convoy } : null;
 // How a player's bus looks: paint, garland, and which bus
 export const cleanLook = o => Object.fromEntries(['paint', 'deco', 'bus'].map(k => [k, Number.isInteger(o?.[k]) && o[k] >= 0 && o[k] < 20 ? o[k] : 0]));

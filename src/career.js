@@ -1,6 +1,8 @@
 // The driver's record: points, rank, stamps, the daily duty and best runs. Kept on this device only.
 import { ROUTES } from './atlas.js';
-import { rng } from './world.js';
+import { daily, today } from '../server/rules.js';
+
+export { daily, today };
 
 const GHATS = ['wai-panchgani', 'khopoli-lonavala', 'tamhini-ghat'], FRESH = { points: 0, duties: 0, clean: 0, ghat: 0, sum: 0, rides: 0, stamps: [], own: [], look: { paint: 0, horn: 0, deco: 0, bus: 0 }, days: {}, streak: 0, best: {} };
 // `has` gives how much is done and how much is needed
@@ -30,13 +32,6 @@ const FESTS = [
 const inside = (d, list) => list.some(q => d >= q.slice(0, 10) && d <= q.slice(11));
 export const fest = (d = today()) => FESTS.find(f => f.on(d)) ?? null;
 export const BOOK = ROUTES.flatMap(r => [...r.ends, ...r.marks].map(([n]) => `${r.id}:${n}`)).filter((k, i, a) => a.indexOf(k) === i);
-export const today = (t = Date.now()) => new Date(t + 19800e3).toISOString().slice(0, 10); // the day in India
-// The same road, sky and traffic for everyone that day
-export function daily(day = today()) {
-  const seed = [...day].reduce((a, c) => Math.imul(a ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261), r = rng(seed), wet = [6, 7, 8, 9].includes(+day.slice(5, 7)), maps = ROUTES.filter(q => q.id !== 'khopoli-lonavala'); // that one takes an hour
-  return { day, seed, map: maps[r() * maps.length | 0].id, dir: r() < .5 ? 'up' : 'down', time: [0, 0, 1, 2][r() * 4 | 0], rain: r() < (wet ? .7 : .2) };
-}
-
 // A run as whole numbers once a second: distance along the road and metres from its middle, both x 10
 export class Ghost {
   constructor(track) { this.track = track ?? []; }

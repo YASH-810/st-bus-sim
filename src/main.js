@@ -17,6 +17,7 @@ import { SEATS, WHEEL } from './seats.js';
 import { Conductor } from './conductor.js';
 import { Stands } from './stand.js';
 import { Career, Ghost, card, clock as minutes, daily, fest } from './career.js';
+import { Online } from './online.js';
 import { copy, give, resultCard } from './photo.js';
 import { ROUTES } from './atlas.js';
 import { Falls, Puffs } from './effects.js';
@@ -139,7 +140,8 @@ function start(dir, slot = 0, near = 0, day = null) {
 // Friends' room: the leader's choice of road and sky starts the same drive for everyone
 const party = new Party(scene, { tell: t => say(t, 3), ride: rode, chat: m => chat.add(m), voice: b => voice.hear(b), wheel: takeWheel, give: () => duty.give(), say: said, sky: q => { if (q.time !== time || q.rain !== rain) { rain = q.rain; setTime(q.time); } },
   end: () => { if (traffic) { traffic.friends = []; traffic.keep = 0; } if (duty) duty.hold = ''; if (foot?.inside) foot = null; crew.clear(); chat.clear(); voice.stop(); voiceKey(); },
-  start: async r => { const mine = party.run; party.note('Loading the road…'); try { await Promise.all([ready, load(r.map), new Promise(ok => setTimeout(ok, 300))]); if (!party.live || party.run !== mine) return; route = r.map; map = new RouteMap(data[route].json, data[route].heights, r.dir === 'down'); party.begin(map); start(r.dir, party.slot, party.ahead()); party.panel(); show(true); } catch (e) { party.note('Could not load the road. Leave the room and join again.'); throw e; } } });
+  start: async r => { const mine = party.run; party.note('Loading the road…'); try { await Promise.all([ready, load(r.map), new Promise(ok => setTimeout(ok, 300))]); if (!party.live || party.run !== mine) return; route = r.map; map = new RouteMap(data[route].json, data[route].heights, r.dir === 'down'); party.begin(map); start(r.dir, party.slot, party.ahead()); online.begin(r.map, r.dir); party.panel(); show(true); } catch (e) { party.note('Could not load the road. Leave the room and join again.'); throw e; } } });
+const online = new Online(party);
 const chat = new Chat(party, () => !!foot || !bus || Math.abs(bus.v) < .3), voice = new Voice(party, t => { say(t, 4); party.note(t); });
 function voiceKey() { $('voice').textContent = `Voice: ${voice.on ? 'on' : 'off'}`; $('voice').setAttribute('aria-pressed', voice.on); $('voicenote').hidden = !voice.on; }
 $('voice').onclick = async () => { const t = voice.toggle(); voiceKey(); await t; voiceKey(); };
@@ -194,7 +196,7 @@ for (const b of document.querySelectorAll('[data-dir]')) b.onclick = async () =>
 };
 async function go(b, to, dir, day) {
   const note = b.querySelector('small'), was = note.textContent, all = document.querySelectorAll('[data-dir],#daily'); for (const q of all) q.disabled = true;
-  try { if (!data[to]) { note.textContent = 'Loading the road…'; await load(to); } note.textContent = was; route = to; if (day) { rain = day.rain; setTime(day.time); } start(dir, 0, 0, day); show(true); } catch { note.textContent = 'Could not load. Check your connection and try again'; }
+  try { if (!data[to]) { note.textContent = 'Loading the road…'; await load(to); } note.textContent = was; route = to; if (day) { rain = day.rain; setTime(day.time); } start(dir, 0, 0, day); online.begin(route, dir, day?.day); show(true); } catch { note.textContent = 'Could not load. Check your connection and try again'; }
   for (const q of all) q.disabled = false;
 }
 // Menu: the duty of the day and the driver card
@@ -242,9 +244,10 @@ function result() {
   const d = duty, n = d.score, late = Math.round(d.late / 60), word = n >= 90 ? 'शाब्बास! Excellent duty' : n >= 70 ? 'Good duty' : n >= 50 ? 'Fair duty' : 'The depot manager wants a word';
   const together = party.convoy?.score(party.drivers(bus), map.length);
   const rows = [...(together >= 0 && together !== null ? [['Convoy score', `${together} / 100`]] : []), ['Passengers carried', d.carried], ['Fares collected', '₹' + d.fares], ['Arrival', late > 0 ? `${late} min late` : 'On time'], ...(d.crew?.asked ? [[`Tickets by ${d.crew.name}`, `${d.crew.right} of ${d.crew.asked} right`], ['Crew score', `${d.crewScore} / 100`]] : []), ...Object.entries(d.faults).map(([k, c]) => [FAULTS[k][0], `${c} × −${FAULTS[k][1]}`])];
-  const km = map.length / 1000, earned = career.finish({ map: route, dir: trip.dir, score: n, km, auto: d.usedAuto, hot: trip.hot, convoy: together >= 0 && together !== null ? together : 0, bonus: fest(trip.day?.day)?.bonus, day: trip.day?.day, time: d.time, track: trip.run && !d.usedAuto ? trip.run.track : null }); rows.unshift(...earned); menu();
+  const km = map.length / 1000, earned = career.finish({ map: route, dir: trip.dir, score: n, km, auto: d.usedAuto, hot: trip.hot, convoy: together >= 0 && together !== null ? together : 0, bonus: fest(trip.day?.day)?.bonus, day: trip.day?.day, time: d.time, track: trip.run && !d.usedAuto ? trip.run.track : null }); rows.unshift(...earned); menu(); const sent = d.usedAuto ? null : online.finish(n, d.time), table = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Put my name in today’s table', hidden: true }); table.onclick = async () => { table.textContent = await online.publish(); if (/number/.test(table.textContent)) table.disabled = true; };
+  const daysOwn = !!trip.day; sent?.then(a => { if (!a) return; table.hidden = !daysOwn; if (a.km) $('result').append(Object.assign(document.createElement('p'), { textContent: `Your depot: +${a.km} safe km` })); });
   const share = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Share this result' }), photo0 = shot, [a, b] = [map.places[0], map.places.at(-1)]; share.onclick = async () => { share.textContent = await give(resultCard(photo0, { title: 'घाट ड्युटी  Ghat Duty', route: `${a.mr} ते ${b.mr}  ${a.name} to ${b.name}`, score: n, lines: [`${word}. ${d.carried} passengers, ${minutes(d.time)} min`, location.host] }), 'ghat-duty-result', `${a.name} to ${b.name}: ${n} / 100. ${location.origin}`) || 'Share this result'; };
-  $('result').replaceChildren(...[['h2', `${d.usedAuto ? 'Auto driver helped: ' : ''}${n} / 100`], ['b', word], ...rows.map(r => ['p', r.join(': ')])].map(([tag, text]) => Object.assign(document.createElement(tag), { textContent: text })), ...photo0 ? [share] : []); $('result').hidden = false;
+  $('result').replaceChildren(...[['h2', `${d.usedAuto ? 'Auto driver helped: ' : ''}${n} / 100`], ['b', word], ...rows.map(r => ['p', r.join(': ')])].map(([tag, text]) => Object.assign(document.createElement(tag), { textContent: text })), ...photo0 ? [share] : [], table); $('result').hidden = false;
 }
 let lastHost = null, newsAt = 0, stands = null;
 function drive(dt) {

@@ -2,13 +2,16 @@
 // Messages are JSON. In: hi, at (bus), me (person), cars (traffic), ride, swap (the wheel), open, off, say, chat, ear (voice on or off), report, go, sky, kick. Out: room, at, me, cars, say, chat, noted, deny, no.
 // Binary messages are voice: 60 ms of sound, passed on to those within earshot and never stored.
 import { DurableObject } from 'cloudflare:workers';
+import { api } from './hub.js';
 import { CODE, MAX, PACKET, PHRASES, SAY, cleanCars, cleanLook, cleanName, cleanRide, cleanRoute, cleanSky, cleanState, cleanText } from './rules.js';
 
+export { Hub } from './hub.js';
 const KEEP = 60e3, SILENT = 150e3, RATE = 40, EAR = 75, OUT = 512; // ms a lost player's place is kept, ms before a silent line is cut, messages a second, metres a voice is passed on, the flag for a driver out of the seat
 
 export default {
   fetch(req, env) {
     const url = new URL(req.url), code = url.pathname.slice(6), from = req.headers.get('Origin');
+    if (url.pathname.startsWith('/api/')) return api(req, env, url);
     if (!url.pathname.startsWith('/room/') || !CODE.test(code)) return new Response('Not found', { status: 404 });
     if (req.headers.get('Upgrade') !== 'websocket') return new Response('Expected a WebSocket', { status: 426 });
     if (from && new URL(from).host !== req.headers.get('Host')) return new Response('Wrong site', { status: 403 });
@@ -22,7 +25,8 @@ export class Room extends DurableObject {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
     ctx.blockConcurrencyWhile(async () => { this.room = await ctx.storage.get('room') ?? null; });
   }
-  fetch() {
+  fetch(req) {
+    this.code = new URL(req.url).pathname.slice(6);
     const [client, server] = Object.values(new WebSocketPair());
     if (this.ctx.getWebSockets().length >= MAX * 3) return new Response('Busy', { status: 503 });
     this.ctx.acceptWebSocket(server); server.serializeAttachment({ id: 0, at: Date.now() }); this.wake(); return new Response(null, { status: 101, webSocket: client });
@@ -37,10 +41,13 @@ export class Room extends DurableObject {
     const at = this.spot(id), out = new Uint8Array(PACKET + 1); out[0] = id & 255; out.set(new Uint8Array(data), 1); if (!at) return;
     for (const o of this.ctx.getWebSockets()) { const a = o.deserializeAttachment(); if (o === ws || !a.id || !a.ear) continue; const to = this.spot(a.id); if (to && to[13] === at[13] && Math.hypot(to[1] - at[1], to[3] - at[3]) < EAR) try { o.send(out); } catch { /* closing */ } }
   }
+  // Public rooms are in the list of the hub while anyone is in
+  get hub() { return this.env.HUB.get(this.env.HUB.idFromName('hub')); }
+  async list() { const r = this.room; if (!r?.open) return; try { await this.hub.room(r.code, r.players.filter(p => !p.left).length, r.route?.map ?? '', r.players.find(p => p.id === this.leader)?.name ?? ''); } catch { /* next time */ } }
   async wake() { if (await this.ctx.storage.getAlarm() === null) await this.ctx.storage.setAlarm(Date.now() + KEEP); }
   get leader() { return this.room.players.find(p => !p.left)?.id ?? 0; } // the one who has been here longest
   async save() {
-    await this.ctx.storage.put('room', this.room); const { route, sky, run, players } = this.room, m = { t: 'room', route, sky, run, leader: this.leader, players: players.map(({ id, name, left, ride, shut, look }) => ({ id, name, look, lost: !!left, ride: ride ?? null, shut: !!shut })) };
+    await this.ctx.storage.put('room', this.room); this.ctx.waitUntil(this.list()); const { route, sky, run, players, open } = this.room, m = { t: 'room', route, sky, run, open: !!open, leader: this.leader, players: players.map(({ id, name, left, ride, shut, look }) => ({ id, name, look, lost: !!left, ride: ride ?? null, shut: !!shut })) };
     for (const ws of this.ctx.getWebSockets()) { const { id } = ws.deserializeAttachment(); if (id) this.send(ws, { ...m, you: id }); }
   }
   async webSocketMessage(ws, text) {
@@ -74,7 +81,7 @@ export class Room extends DurableObject {
     }
     if (m.t === 'report') { // kept with the last lines for review. When most of a room reports someone, they are out at once
       const p = this.room.players.find(p => p.id === m.id); if (!p || p === me) return; const by = (p.by ??= []); if (by.includes(me.key)) return; by.push(me.key);
-      await this.ctx.storage.put('report:' + Date.now() + ':' + id, { who: p.name, by: me.name, lines: [...this.lines] }); this.send(ws, { t: 'noted', id: p.id }); if (by.length < 2 || by.length * 2 < this.room.players.length - 1) return this.ctx.storage.put('room', this.room); this.room.out.push(p.key); this.drop(p.id); const o = this.sock(p.id); if (o) this.refuse(o, 'removed'); return this.save();
+      await this.hub.report(this.room.code ?? this.code ?? '', { who: p.name, by: me.name, lines: [...this.lines] }); this.send(ws, { t: 'noted', id: p.id }); if (by.length < 2 || by.length * 2 < this.room.players.length - 1) return this.ctx.storage.put('room', this.room); this.room.out.push(p.key); this.drop(p.id); const o = this.sock(p.id); if (o) this.refuse(o, 'removed'); return this.save();
     }
     if (id !== this.leader) return; // the rest is for the room leader
     if (m.t === 'go') { const route = cleanRoute(m.route); if (route) { Object.assign(this.room, { route, run: this.room.run + 1 }); for (const p of this.room.players) p.ride = null; this.last.clear(); await this.save(); } }
@@ -83,7 +90,7 @@ export class Room extends DurableObject {
   }
   async hello(ws, m) {
     const name = cleanName(m.name), key = typeof m.key === 'string' && /^[\w-]{16,64}$/.test(m.key) ? m.key : null; if (!key) return this.refuse(ws, 'bad');
-    if (m.make && this.room) { if (!this.room.players.some(p => p.key === key)) return this.refuse(ws, 'taken'); } else if (m.make) this.room = { route: null, sky: { time: 0, rain: false }, run: 0, next: 1, players: [], out: [] };
+    if (m.make && this.room) { if (!this.room.players.some(p => p.key === key)) return this.refuse(ws, 'taken'); } else if (m.make) this.room = { route: null, sky: { time: 0, rain: false }, run: 0, next: 1, players: [], out: [], code: this.code, open: !!m.open && !!this.env.ADMIN_KEY }; // strangers meet only where somebody reads the reports
     if (!this.room) return this.refuse(ws, 'none'); if (this.room.out.includes(key)) return this.refuse(ws, 'removed');
     let p = this.room.players.find(q => q.key === key);
     if (p) { const old = this.sock(p.id); if (old && old !== ws) { old.serializeAttachment({ id: 0, at: 0 }); old.close(4001, 'moved'); } delete p.left; p.name = name; p.look = cleanLook(m.look); }
@@ -105,7 +112,7 @@ export class Room extends DurableObject {
   async alarm() {
     const now = Date.now(); for (const ws of this.ctx.getWebSockets()) { const a = ws.deserializeAttachment(), heard = +(this.ctx.getWebSocketAutoResponseTimestamp(ws) ?? 0); if (Math.max(a.at, heard) < now - (a.id ? SILENT : KEEP)) { await this.webSocketClose(ws, 1006); } }
     if (this.room) { const n = this.room.players.length; for (const p of this.room.players) if (!p.left && !this.sock(p.id)) p.left = now; // the server restarted
-      for (const p of this.room.players.filter(q => q.left && q.left <= now - KEEP + 1000)) this.drop(p.id); if (!this.room.players.length) { this.room = null; this.last.clear(); await this.ctx.storage.deleteAll(); } else if (this.room.players.length !== n) await this.save(); }
+      for (const p of this.room.players.filter(q => q.left && q.left <= now - KEEP + 1000)) this.drop(p.id); await this.list(); if (!this.room.players.length) { this.room = null; this.last.clear(); await this.ctx.storage.deleteAll(); } else if (this.room.players.length !== n) await this.save(); }
     if (this.room || this.ctx.getWebSockets().length) await this.ctx.storage.setAlarm(now + KEEP);
   }
 }

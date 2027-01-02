@@ -3,10 +3,11 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { KERB, YARD } from './map.js';
 import { material as cloth, queue } from './person.js';
 import { Scenery, surfaces } from './look.js';
+import { rng } from '../server/rules.js';
 
 const COVER = ['#a39a58', '#4c6631', '#84884a', '#a09a56', '#98a04c', '#a08d6e', '#a98c66', '#ddd', '#7d7a5c', '#6f8450'].map(c => new THREE.Color(c)), CROP = ['#7f9a3e', '#a8a24e', '#8a6f4a', '#b5a35a', '#6c8f3a', '#99804f', '#8fa348'].map(c => new THREE.Color(c));
 const CHUNK = 200, NEAR = 5, FAR = 25, VIEW = 1900;
-export function rng(seed) { return () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+export { rng };
 export function texture(w, h, draw, repeat = true) {
   const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
