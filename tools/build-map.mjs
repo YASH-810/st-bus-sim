@@ -117,8 +117,8 @@ let y = g.map((_, i) => {
   for (let k = -R; k <= R; k++) { const q = Math.exp(-k * k / (2 * S * S)); a += q * g[Math.min(n, Math.max(0, i + k))]; w += q; }
   return a / w;
 });
-const limit = h => { const o = [...h], m = STEP * MAX_GRADE; for (let i = 1; i <= n; i++) o[i] = Math.min(o[i - 1] + m, Math.max(o[i - 1] - m, o[i])); return o; };
-const f = limit(y), rv = limit([...y].reverse()).reverse();
+const limit = (h, p) => { const o = [...h]; for (let i = 1; i <= n; i++) { const m = Math.min(STEP, dist(p[i], p[i - 1])) * MAX_GRADE; o[i] = Math.min(o[i - 1] + m, Math.max(o[i - 1] - m, o[i])); } return o; }; // eased corners have shorter steps
+const f = limit(y, pts), rv = limit([...y].reverse(), [...pts].reverse()).reverse();
 y = f.map((v, i) => (v + rv[i]) / 2);
 
 // Where the route passes over itself, lift the bridge until a bus fits below.

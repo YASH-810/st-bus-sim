@@ -8,7 +8,7 @@ export function daily(day = today()) {
   const seed = [...day].reduce((a, c) => Math.imul(a ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261), r = rng(seed), wet = [6, 7, 8, 9].includes(+day.slice(5, 7)), maps = MAPS.filter(m => m !== 'khopoli-lonavala'); // that one takes an hour
   return { day, seed, map: maps[r() * maps.length | 0], dir: r() < .5 ? 'up' : 'down', time: [0, 0, 1, 2][r() * 4 | 0], rain: r() < (wet ? .7 : .2) };
 }
-const line = (s, n) => mild([...String(s ?? '').normalize('NFC').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}<>]/gu, '').replace(/\s+/g, ' ').trim()].slice(0, n).join(''));
+const line = (s, n) => mild([...String(s ?? '').normalize('NFC').replace(/\s+/g, ' ').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}<>]/gu, '').trim()].slice(0, n).join(''));
 export const cleanName = s => line(s, 16) || 'Driver', cleanClub = s => line(s, 24);
 export const cleanRoute = r => r && MAPS.includes(r.map) && ['up', 'down'].includes(r.dir) ? { map: r.map, dir: r.dir, convoy: !!r.convoy } : null;
 // How a player's bus looks: paint, garland, and which bus
@@ -23,7 +23,7 @@ export const PHRASES = [['पुढे जागा द्या', 'Give way, pl
 // ponytail: a short list. Filters always miss things, which is why mute and report exist.
 const BAD = /f+u+c+k+|\bs+h+i+t+|b+i+t+c+h+|a+s+s+h+o+l+e+|\bd+i+c+k+\b|p+u+s+s+y+|n+i+g+g+|\bc+u+n+t+|\br+a+p+e+|m+a+d+a+r+c+h+o+d+|b+e+h+e+n+c+h+o+d+|b+h+o+s+(a+d+|d+)|c+h+u+t+i+y+|g+a+n+d+u+\b|l+a+u+d+[ae]|r+a+n+d+i+\b|z+h+a+v+|a+i+g+h+a+l|मादरचोद|बहनचोद|भोसड|चुति?य|गांडू|लव ?ड[ाे]|रंडी|झव|आईघाल|आयघाल/gi, LEET = { 0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', '@': 'a', $: 's', '!': 'i' };
 export const mild = t => { const plain = t.replace(/[01345@$!]/g, c => LEET[c]); let out = [...t]; if (plain.length !== t.length) return t; out = t.split(''); for (const m of plain.matchAll(BAD)) for (let i = m.index; i < m.index + m[0].length; i++) out[i] = '*'; return out.join(''); };
-export const cleanText = s => typeof s === 'string' ? mild([...s.normalize('NFC').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}<>]/gu, '').replace(/\s+/g, ' ').trim()].slice(0, 120).join('')) : '';
+export const cleanText = s => typeof s === 'string' ? mild([...s.normalize('NFC').replace(/\s+/g, ' ').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}<>]/gu, '').trim()].slice(0, 120).join('')) : '';
 export const PACKET = 484; // bytes of voice, 60 ms: see src/voice.js
 // The room's other vehicles, five numbers each: see wire() in src/traffic.js
 export const cleanCars = c => Array.isArray(c) && c.length % 5 === 0 && c.length <= 300 && c.every((v, i) => Number.isFinite(v) && Math.abs(v) <= [1e6, 63, 1e6, 60, 45][i % 5] && (i % 5 > 1 || v >= 0 && Number.isInteger(v))) ? c : null;
