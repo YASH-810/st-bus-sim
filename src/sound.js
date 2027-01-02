@@ -19,6 +19,16 @@ function engineLoop(ctx, rpm, { thump, knock, decay, rattle }) {
 }
 function noiseBuffer(ctx, s = 2) { const b = ctx.createBuffer(1, ctx.sampleRate * s, ctx.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; return b; }
 
+// A busload of people talking, without words: a dozen voices, each a buzz shaped by two moving vowels and broken into syllables.
+function crowd(ctx) {
+  const sr = ctx.sampleRate, n = sr * 6, buf = ctx.createBuffer(1, n, sr), d = buf.getChannelData(0); let peak = 0;
+  for (let k = 0; k < 12; k++) {
+    const f0 = k % 3 ? 105 + Math.random() * 45 : 190 + Math.random() * 60, rate = 3.4 + Math.random() * 1.6, off = Math.random() * 9, A = .5 + Math.random() * .5; let ph = 0, a1 = 0, a2 = 0, b1 = 0, b2 = 0;
+    const r1 = .985, r2 = .98; for (let i = 0; i < n; i++) { const t = i / sr, e = Math.max(0, Math.sin(Math.PI * rate * t + off)) ** 1.5 * (Math.sin(t * 2.094 * (1 + k % 2) + off) > -.2 ? 1 : 0); ph += f0 * (1 + .09 * Math.sin(t * 1.047 * 3 + off)) / sr; if (ph > 1) ph -= 1; const x = (ph < .1 ? 1 : 0) * e, w = 2 * Math.PI / sr, F = 480 + 220 * Math.sin(t * 2.094 * 4 + off * 3), H = 1500 + 420 * Math.sin(t * 1.047 * 7 + off);
+      const y = x + 2 * r1 * Math.cos(w * F) * a1 - r1 * r1 * a2; a2 = a1; a1 = y; const z = x + 2 * r2 * Math.cos(w * H) * b1 - r2 * r2 * b2; b2 = b1; b1 = z; d[i] += (y + z * .5) * A; }
+  }
+  for (let i = 0; i < 2000; i++) { const k = i / 2000; d[i] = d[i] * k + d[n - 2000 + i] * (1 - k); } const m = n - 2000, out = ctx.createBuffer(1, m, sr), o = out.getChannelData(0); for (let i = 0; i < m; i++) peak = Math.max(peak, Math.abs(d[i])); for (let i = 0; i < m; i++) o[i] = d[i] * .8 / peak; return out;
+}
 export class Sound {
   constructor(ctx = new AudioContext()) {
     this.ctx = ctx; this.noise = noiseBuffer(ctx);
@@ -29,6 +39,7 @@ export class Sound {
     this.low = loop(engineLoop(ctx, LOW, { thump: 62, knock: 1450, decay: 38, rattle: .5 }), this.tone); this.high = loop(engineLoop(ctx, HIGH, { thump: 105, knock: 1900, decay: 62, rattle: .38 }), this.tone);
     this.jake = loop(this.high.s.buffer, this.filter('bandpass', 260, 1.1));
     this.road = loop(this.noise, this.filter('lowpass', 320)); this.wind = loop(this.noise, this.filter('bandpass', 900, .5)); this.rain = loop(this.noise, this.filter('bandpass', 2400, .35)); this.pass = loop(this.noise, this.filter('bandpass', 420, .6)); this.scrape = loop(this.noise, this.filter('bandpass', 1900, 2.5));
+    this.chat = loop(crowd(ctx), this.filter('lowpass', 2100)); this.water = loop(this.noise, this.filter('bandpass', 1100, .4)); this.birdAt = 0;
     this.turbo = ctx.createOscillator(); this.turbo.type = 'sine'; this.turboGain = ctx.createGain(); this.turboGain.gain.value = 0; this.turbo.connect(this.turboGain).connect(this.cabin); this.turbo.start();
     // Twin-tone horn
     this.hornGain = ctx.createGain(); this.hornGain.gain.value = 0; const body = this.filter('bandpass', 1100, .6); for (const [f, t] of [[349, 'sawtooth'], [440, 'sawtooth'], [351.5, 'square']]) { const o = ctx.createOscillator(); o.type = t; o.frequency.value = f; o.connect(body); o.start(); } body.connect(this.hornGain).connect(this.cabin);
@@ -52,6 +63,11 @@ export class Sound {
     const f = { bike: 620, auto: 540, car: 430, suv: 410, tempo: 380 }[kind] ?? 290, t = this.ctx.currentTime, v = .16 * clamp(1 - far / 70);
     for (const at of [0, .28]) for (const k of [1, 1.26]) { const o = this.ctx.createOscillator(), g = this.ctx.createGain(); o.type = 'square'; o.frequency.value = f * k; g.gain.setValueAtTime(0, t + at); g.gain.linearRampToValueAtTime(v * .4, t + at + .02); g.gain.setValueAtTime(v * .4, t + at + .17); g.gain.linearRampToValueAtTime(0, t + at + .21); o.connect(g).connect(this.cabin); o.start(t + at); o.stop(t + at + .25); }
   }
+  // Two or three quick notes from somewhere in the trees
+  bird() {
+    const t = this.ctx.currentTime, f = 2300 + Math.random() * 1900, n = 2 + (Math.random() * 3 | 0), p = this.ctx.createStereoPanner?.(); if (p) { p.pan.value = Math.random() * 1.6 - .8; p.connect(this.cabin); }
+    for (let k = 0; k < n; k++) { const o = this.ctx.createOscillator(), g = this.ctx.createGain(), at = t + k * .16; o.frequency.setValueAtTime(f, at); o.frequency.exponentialRampToValueAtTime(f * (k % 2 ? .8 : 1.25), at + .09); g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(.035, at + .02); g.gain.exponentialRampToValueAtTime(.0004, at + .12); o.connect(g).connect(p ?? this.cabin); o.start(at); o.stop(at + .14); }
+  }
   // The conductor speaks with the device's own Marathi voice, or a Hindi one. Without either, the text on screen is enough.
   speak(text) {
     const s = globalThis.speechSynthesis; if (!s) return; const all = s.getVoices(), voice = all.find(v => /^mr/i.test(v.lang)) ?? all.find(v => /^hi/i.test(v.lang)); if (!voice) return;
@@ -64,6 +80,7 @@ export class Sound {
     set(this.jake.g.gain, b.exhaust && v > 1 && c.throttle < .05 ? .75 * clamp(b.rpm / 1800) : 0); set(this.turbo.frequency, 900 + b.rpm * 1.9, .25); set(this.turboGain.gain, load * clamp((b.rpm - 1000) / 1400) * .022, .3);
     set(this.road.g.gain, clamp(v / 22) * .4); set(this.wind.g.gain, clamp(v / 22) ** 2 * .1); set(this.scrape.g.gain, b.scrape && v > .5 ? .35 : 0, .03);
     set(this.rain.g.gain, c.rain ? c.inside ? .3 : .16 : 0, .4); const q = c.near, by = q ? clamp(1 - (q.far - 3) / 24) ** 2 * clamp(Math.abs(q.c.v * q.c.dir - b.v) / 12) : 0; set(this.pass.g.gain, by * (q?.c.len > 7 ? .9 : .5), .08); set(this.pass.s.playbackRate, q?.c.len > 7 ? .6 : 1, .1);
+    set(this.chat.g.gain, Math.max(c.inside ? clamp((c.people ?? 0) / 30) * .2 : 0, (c.stand ?? 0) * .22), .6); set(this.water.g.gain, clamp(1 - (c.fall ?? 1e9) / 70) ** 2 * .45, .3); if (!c.rain && !c.dark && t > this.birdAt) { if (this.birdAt && v < 14) this.bird(); this.birdAt = t + 2 + Math.random() * 9; }
     set(this.hornGain.gain, c.horn ? .5 : 0, .018); set(this.cabin.frequency, c.inside ? 2600 : 15000, .1);
     if (L.brake > .25 && c.brake < .05) this.burst('highpass', 2600, .5, .16, .45, .01); if (c.brake > .05) L.brake = Math.max(L.brake ?? 0, c.brake); else L.brake = 0;
     if (L.parked !== undefined) {

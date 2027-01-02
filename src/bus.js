@@ -21,7 +21,7 @@ export class Bus {
   ratio(g = this.gear) { return (g < 0 ? -SPEC.reverse : SPEC.gears[g - 1]) * SPEC.final; }
   setGear(g) { if (g !== this.gear && g >= -1 && g && g <= SPEC.gears.length && (g > 0 === this.gear > 0 || Math.abs(this.v) < .5)) { this.gear = g; this.shift = .6; } }
   step(dt, { throttle = 0, brake = 0, steer = 0 }) {
-    const S = SPEC, sp = Math.abs(this.v);
+    const S = SPEC, sp = Math.abs(this.v), hold = S.grip * (this.wet ? .72 : 1); // a wet road holds less
     // Steering: less lock at speed, and the wheel takes time to turn.
     const lock = Math.min(S.maxSteer, Math.atan(S.wheelbase * 4.5 / Math.max(1, sp * sp)));
     const rate = (.75 - Math.min(.45, sp * .02)) * dt;
@@ -53,7 +53,7 @@ export class Bus {
     this.lastBrake = brake;
     const fade = clamp(1 - (this.temp - 300) / 450, .3, 1);
     const spring = this.parked || this.air < 3.5;
-    const force = Math.min(S.mass * G * S.grip, (Math.max(brake, spring ? .7 : 0)) * S.brake * fade);
+    const force = Math.min(S.mass * G * hold, (Math.max(brake, spring ? .7 : 0)) * S.brake * fade);
     this.fade = fade; this.spring = spring;
     this.temp += (force * sp / S.brakeHeat - (this.temp - 35) * S.brakeCool * (1 + sp * .04)) * dt;
 
@@ -68,7 +68,7 @@ export class Bus {
 
     // Bicycle model with understeer past the grip limit
     let yaw = this.v * Math.tan(this.steer) / S.wheelbase;
-    const lim = S.grip * G / Math.max(1, Math.abs(this.v)); yaw = clamp(yaw, -lim, lim);
+    const lim = hold * G / Math.max(1, Math.abs(this.v)); yaw = clamp(yaw, -lim, lim);
     this.heading += yaw * dt;
     this.x += Math.sin(this.heading) * this.v * dt; this.z += Math.cos(this.heading) * this.v * dt;
     this.contain(dt);

@@ -8,6 +8,8 @@ const STOPS = [
 ];
 const SEATS = 44, DWELL = 40, RATE = 1.8; // seconds allowed per stop; rupees per km (game figure, not the real fare table)
 export const FAULTS = { missed: ['Missed stops', 12], left: ['Left passengers behind', 8], door: ['Moved with the door open', 5], bell: ['Left before the double bell', 5], hit: ['Hit another vehicle', 10], scrape: ['Touched the parapet', 4], brake: ['Harsh braking', 3], bend: ['Too fast in a bend', 3] };
+// What the passengers call out
+const CRY = { brake: ['अहो, ब्रेक हळू लावा!', 'पडलो असतो ना!'], bend: ['वळणावर हळू चालवा!', 'ड्रायव्हर साहेब, सावकाश!'], door: ['दार बंद करा!'], left: ['थांबा! आम्ही राहिलो!'], hit: ['अरे देवा!'], missed: ['माझा थांबा गेला!'] };
 export const clockText = s => `${String(Math.floor(s / 3600) % 24).padStart(2, '0')}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}`;
 
 // Nearest straight spot with level ground on the left and no building or other road leg in the way.
@@ -33,7 +35,7 @@ export class Duty {
   }
   get stop() { return this.stops[this.i]; }
   get now() { return this.start + this.time; }
-  fault(k) { this.faults[k] = (this.faults[k] ?? 0) + 1; this.out.push({ say: FAULTS[k][0] }); }
+  fault(k) { this.faults[k] = (this.faults[k] ?? 0) + 1; const c = CRY[k]; this.out.push({ say: FAULTS[k][0] + (c && this.aboard ? `: “${c[this.faults[k] % c.length]}”` : ''), speak: c && this.aboard ? c[this.faults[k] % c.length] : undefined }); }
   get score() { let n = 100 - Math.min(20, Math.floor(Math.max(0, this.late) / 60) * 4); for (const k in this.faults) n -= FAULTS[k][1] * this.faults[k]; return Math.max(0, n); }
   gap(bus) { return this.stop.s - bus.s - SPEC.wheelbase; } // the front axle stops at the line
   join(k) { this.i = k; this.time = this.stop.due - this.start; } // begin part of the way, on time

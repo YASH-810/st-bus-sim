@@ -15,6 +15,7 @@ import { Figure, LOOKS, lookFor } from './person.js';
 import { SEATS, WHEEL } from './seats.js';
 import { Conductor } from './conductor.js';
 import { Stands } from './stand.js';
+import { Falls, Puffs } from './effects.js';
 import { Chat } from './chat.js';
 import { Voice } from './voice.js';
 
@@ -62,6 +63,7 @@ function mood(k) {
 const ctl = { door: false, lights: 0, signal: 0, wipers: false }; let sound = null, muted = false, turned = false, clock = 0;
 const gaze = { yaw: 0, pitch: 0, drag: null };
 const data = {}; let route = 'wai-panchgani', map, world, duty, bus, model, traffic, fleet = new Fleet(scene), honk = false, running = false, auto = false, cam = 0, arrived = 0, notice = '', noticeUntil = 0;
+const puffs = new Puffs(scene); let falls = null, fall = Infinity;
 let foot = null; // the driver, when not in the seat
 let figure = new Figure(LOOKS.driver), figureFor = 0; const seen = () => party.host ?? bus; // the bus the player is in or by
 const indoors = () => !!foot?.inside && !(party.host && cam !== 1), cab = () => cam === 1 && !foot;
@@ -124,7 +126,7 @@ async function load(name) { // a route is fetched the first time it is chosen
 function start(dir, slot = 0, near = 0) {
   world?.dispose(); const { json, heights } = data[route]; $('credit').textContent = json.attribution;
   map = new RouteMap(json, heights, dir === 'down'); world = new World(scene, map); duty = new Duty(map); duty.stops[0].s += slot * 13; // in a room the buses stand one behind the other
-  traffic = new Traffic(map, duty.stops, Math.random, low ? 8 : 12); world.addStops(duty.stops); stands?.close(); stands = new Stands(world.stops); if (party.live) traffic.all = []; traffic.keep = party.convoy ? 4 : 0; parkBuses(); world.setLevel(level); fx.cut = true; $('result').hidden = true;
+  traffic = new Traffic(map, duty.stops, Math.random, low ? 8 : 12); world.addStops(duty.stops); stands?.close(); stands = new Stands(world.stops); falls = new Falls(world); if (party.live) traffic.all = []; traffic.keep = party.convoy ? 4 : 0; parkBuses(); world.setLevel(level); fx.cut = true; $('result').hidden = true;
   foot = null; crew.clear(); party.news = null; const k = duty.stops.findLastIndex((q, i) => q.s < near && i < duty.stops.length - 1); bus = new Bus(map, k > 0 ? duty.stops[k].s - 6.2 : 15 + slot * 13); if (k > 0) duty.join(k); bus.parked = false; model.setBoard(map.places[0].mr, map.places.at(-1).mr); Object.assign(ctl, { door: false, signal: 0, wipers: false });
   auto = false; arrived = 0; Object.assign(input, { throttle: 0, brake: 0, steer: 0 }); world.update(bus.x, bus.z, 1500); snap = true;
 }
@@ -224,7 +226,7 @@ function drive(dt) {
     input.steer = held('KeyA', 'ArrowLeft') - held('KeyD', 'ArrowRight') - turn / LOCK;
     if (back && input.brake) input.throttle = 0;
   }
-  const n = Math.ceil(dt * 90); for (let i = 0; i < n; i++) bus.step(dt / n, input);
+  bus.wet = rain && !map.depth(bus.s); const n = Math.ceil(dt * 90); for (let i = 0; i < n; i++) bus.step(dt / n, input);
   if (!auto || foot) honk = false; const how = { horn: honk || !!held('KeyH') && !foot, foot: foot && !foot.inside ? foot : null, merging: ctl.signal < 0 || map.yard(bus.s) > 0 && bus.v > .5 };
   if (party.live) { if (traffic.share(bus, party.list) && Math.abs(bus.v) > .3) say('You bumped a friend’s bus', 1.5); for (const c of party.list) if (c.toot) sound?.toot('bus', c.far); party.road(dt, traffic, bus, ctl.door, how); duty.hold = party.convoy && !duty.i ? party.waiting() : ''; } else traffic.update(dt, bus, how);
   if (traffic.toot) sound?.toot(traffic.toot.kind, Math.hypot(traffic.toot.x - seen().x, traffic.toot.z - seen().z));
@@ -313,7 +315,8 @@ function frame(now) {
   clock += live ? dt : 0; const state = { ...ctl, night: time === 2, brake: bus.parked ? 0 : input.brake, throttle: input.throttle, horn: live && !foot && (held('KeyH') || honk), rain: rain && !map.depth(seen().s), near: traffic.near, inside: cab() || indoors() };
   party.tell(bus, ctl, { brake: state.brake, horn: state.horn, aboard: duty.aboard, away: !live, out: !!foot }); party.sync(dt, bus, model, low ? 2 : 4, clock + now / 1000);
   const at = seen(), h = party.host; if (h) Object.assign(state, { door: !!(h.flags & 1), lights: h.flags & 4 ? 2 : h.flags & 2 ? 1 : 0, signal: h.flags & 8 ? 1 : h.flags & 16 ? -1 : 0, brake: h.flags & 32 ? .5 : 0, horn: !!(h.flags & 64), throttle: h.accel > .1 ? .6 : 0 });
-  fleet.sync(party.live ? [...party.drawn.filter(c => !c.near), ...traffic.all.filter(c => Math.hypot(c.x - at.x, c.z - at.z) < 750)] : traffic.all, time); model.setPeople(h ? h.aboard : duty.aboard, party.live ? party.taken(h ? party.aboard : party.room.you) : []); model.setNear(state.inside || !!foot); state.blink = model.sync(at, state, live ? dt : .001, clock); me(dt, live); voice.update(camera, state.rain); if (live) sound?.update(at, state);
+  fleet.sync(party.live ? [...party.drawn.filter(c => !c.near), ...traffic.all.filter(c => Math.hypot(c.x - at.x, c.z - at.z) < 750)] : traffic.all, time); model.setPeople(h ? h.aboard : duty.aboard, party.live ? party.taken(h ? party.aboard : party.room.you) : []); model.setNear(state.inside || !!foot); state.blink = model.sync(at, state, live ? dt : .001, clock); me(dt, live); voice.update(camera, state.rain); fall = falls.update(rain, clock, time, at.x, at.z); if (live) puffs.update(dt, at, model.root, { ...state, night: time, half: map.at(at.s).half }, camera, renderer.domElement.height);
+  state.people = h ? h.aboard : duty.aboard; state.fall = fall; state.dark = time === 2 || map.depth(at.s) > 0; state.stand = Math.max(0, 1 - Math.min(...world.stops.map(q => Math.abs(q.s - at.s))) / 45) * (foot && !foot.inside ? 1 : .5); if (live) sound?.update(at, state);
   stands.step(live ? dt : .001, at.x, at.z, low ? 4 : 8, foot); world.update(at.x, at.z, 5, map.depth(at.s) > 900); view(dt); if (cab() && (!low || ++skip % 3 === 0)) model.renderMirror(renderer, scene, camera); draw(dt);
 }
 function draw(dt) {
