@@ -1,6 +1,6 @@
 // What a room accepts from a player. Shared with the game and the tests. Everything from the network goes through here.
 export const MAX = 8, ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ', CODE = /^[A-HJ-NP-Z]{6}$/; // no I or O: they look like 1 and 0
-export const MAPS = ['wai-panchgani', 'khopoli-lonavala', 'missing-link'];
+export const MAPS = ['wai-panchgani', 'khopoli-lonavala', 'missing-link', 'tamhini-ghat'];
 export const cleanName = s => mild([...String(s ?? '').normalize('NFC').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}<>]/gu, '').replace(/\s+/g, ' ').trim()].slice(0, 16).join('')) || 'Driver';
 export const cleanRoute = r => r && MAPS.includes(r.map) && ['up', 'down'].includes(r.dir) ? { map: r.map, dir: r.dir, convoy: !!r.convoy } : null;
 // How a player's bus looks: paint, garland, and which bus

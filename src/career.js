@@ -14,8 +14,21 @@ export const RANKS = [
 export const SHOP = [
   { id: 'h0', part: 'horn', v: 0, name: 'Twin-tone horn', cost: 0 }, { id: 'h1', part: 'horn', v: 1, name: 'Deep air horn', cost: 300 }, { id: 'h2', part: 'horn', v: 2, name: 'Musical horn', cost: 600, rank: 2 },
   { id: 'p0', part: 'paint', v: 0, name: 'Lalpari red', cost: 0 }, { id: 'p1', part: 'paint', v: 1, name: 'Monsoon blue', cost: 500 }, { id: 'p2', part: 'paint', v: 2, name: 'Festival orange', cost: 500 }, { id: 'p3', part: 'paint', v: 3, name: 'Depot Star', cost: 1000, rank: 4 },
+  { id: 'b0', part: 'bus', v: 0, name: 'Lalpari', cost: 0 }, { id: 'b1', part: 'bus', v: 1, name: 'Old green ST bus', cost: 800, rank: 1 },
   { id: 'd0', part: 'deco', v: 0, name: 'No garland', cost: 0 }, { id: 'd1', part: 'deco', v: 1, name: 'Marigold garland', cost: 400, rank: 1 },
 ];
+// The Maharashtra calendar. Festivals that follow the moon are listed by year; add a line each year.
+const MOON = { ganpati: ['2027-08-28 2027-09-14', '2028-08-17 2028-09-03'], diwali: ['2027-10-25 2027-11-02', '2028-10-13 2028-10-21'] };
+const FESTS = [
+  { mr: 'गणपती', name: 'Ganpati: going home', text: 'Full buses, and a garland on every bus.', on: d => inside(d, MOON.ganpati), crowd: 1.7, bonus: 1.5, garland: 1 },
+  { mr: 'दिवाळी', name: 'Diwali rush', text: 'Full buses, and a garland on every bus.', on: d => inside(d, MOON.diwali), crowd: 1.7, bonus: 1.5, garland: 1 },
+  { mr: 'नाताळची सुट्टी', name: 'Year-end holidays', text: 'Crowds are going to the hill stations.', on: d => d.slice(5) >= '12-20' || d.slice(5) <= '01-05', crowd: 1.5, bonus: 1.5 },
+  { mr: 'मकर संक्रांत', name: 'Makar Sankranti', text: 'Tilgul ghya, god god bola!', on: d => d.slice(5) >= '01-12' && d.slice(5) <= '01-16', crowd: 1.3, bonus: 1.5 },
+  { mr: 'उन्हाळी सहल', name: 'School trips', text: 'Children are off to the hills: drive gently.', on: d => d.slice(5) >= '04-15' && d.slice(5) <= '06-10', crowd: 1.4, bonus: 1.25 },
+  { mr: 'पावसाळी घाट', name: 'Monsoon ghats', text: 'Wet roads and waterfalls. Brake early.', on: d => d.slice(5) >= '06-15' && d.slice(5) <= '09-30', crowd: 1, bonus: 1.25, rain: true },
+];
+const inside = (d, list) => list.some(q => d >= q.slice(0, 10) && d <= q.slice(11));
+export const fest = (d = today()) => FESTS.find(f => f.on(d)) ?? null;
 export const BOOK = ROUTES.flatMap(r => [...r.ends, ...r.marks].map(([n]) => `${r.id}:${n}`)).filter((k, i, a) => a.indexOf(k) === i);
 export const today = (t = Date.now()) => new Date(t + 19800e3).toISOString().slice(0, 10); // the day in India
 // The same road, sky and traffic for everyone that day

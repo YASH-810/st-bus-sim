@@ -1,5 +1,5 @@
 // Builds public/map/<route>.{json,dat} and <route>-cover.dat from OpenStreetMap, Copernicus GLO-30 and ESA WorldCover.
-// node tools/build-map.mjs [wai-panchgani | khopoli-lonavala | missing-link]
+// node tools/build-map.mjs [wai-panchgani | khopoli-lonavala | missing-link | tamhini-ghat]
 // Raw downloads are kept in tools/cache; delete that folder to refresh them.
 import { mkdirSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
@@ -12,6 +12,9 @@ const ROUTES = {
   // Stand to stand on public roads. OSRM picks the road; the OpenStreetMap ways under it say where it is motorway, bridge or tunnel.
   'khopoli-lonavala': { start: [73.34332, 18.78562], via: [[73.3470, 18.7595]], end: [73.40646, 18.75381], names: [['Khopoli', 'खोपोली'], ['Lonavala', 'लोणावळा']], tile: 'N18', worldcover: 'N18E072', grade: .06, tags: true, levels: LINK, titles: TITLES,
     extra: { stands: true, kmh: [46, 50], stops: [[0, 'Khopoli ST Stand', 'खोपोली'], [[73.32505, 18.80086], 'Khopoli Phata', 'खोपोली फाटा'], [1, 'Lonavala ST Stand', 'लोणावळा']] } },
+  // Foot of the ghat to the plateau. Adharwadi and the clock tower are where OpenStreetMap has them; the ghat-top stop is where the long climb ends, so it is approximate.
+  'tamhini-ghat': { start: [73.3651015, 18.3976159], end: [73.409013, 18.464889], names: [['Vile', 'विळे'], ['Dongarwadi', 'डोंगरवाडी']], tile: 'N18', worldcover: 'N18E072', grade: .09, tags: true, levels: {}, titles: {},
+    extra: { stands: true, kmh: [28, 32], stops: [[0, 'Vile ST Stand', 'विळे'], [[73.375146, 18.397711], 'Clock Tower', 'घड्याळ मनोरा'], [[73.398936, 18.399773], 'Ghat Top', 'ताम्हिणी घाट'], [[73.402268, 18.43418], 'Adharwadi', 'आधारवाडी'], [1, 'Dongarwadi ST Stand', 'डोंगरवाडी']] } },
   // The Pune-bound carriageway, traced way by way. 'levels' are road heights at the tunnel mouths, read from the ground there: satellites cannot see a road inside a hill.
   'missing-link': { start: [73.3104, 18.79], ways: [1558215834, 847213091, 847213094, 847213096, 847213097, 847213100], before: 1790, after: 700, names: [['Khopoli', 'खोपोली'], ['Lonavala', 'लोणावळा']], tile: 'N18', worldcover: 'N18E072', grade: .05,
     levels: LINK, titles: TITLES,
@@ -66,7 +69,7 @@ if (ROUTE.tags) for (let k = 0; k < 600; k++) { // soften first, then refit what
 }
 const fixed = []; if (ROUTE.tags) for (let k = 0; k < 12; k++) {
   let c0 = 0, worst = 12.5; for (let i = 4; i < n - 4; i++) { const r = radius(pts, i); if (r < worst && !fixed.some(f => Math.abs(f - i) < 60)) { worst = r; c0 = i; } } if (!c0) break; fixed.push(c0); let best = null;
-  for (let t = 5; t < 70 && !best; t++) for (const c of [c0, c0 + 1, c0 - 1, c0 + 2, c0 - 2]) { if (best) break; const A = pts[c - t], B = pts[c + t]; if (!pts[c - t - 2] || !pts[c + t + 2]) break; const dir = (p, q) => { const l = dist(p, q); return [(q[0] - p[0]) / l, (q[1] - p[1]) / l]; }, u = dir(pts[c - t - 2], A), v = dir(B, pts[c + t + 2]);
+  for (let t = 5; t < 70 && !best; t++) for (const c of [c0, c0 + 1, c0 - 1, c0 + 2, c0 - 2]) { if (best) break; const A = pts[c - t], B = pts[c + t]; if (!pts[c - t - 3] || !pts[c + t + 3]) break; const dir = (p, q) => { const l = dist(p, q); return [(q[0] - p[0]) / l, (q[1] - p[1]) / l]; }, u = dir(pts[c - t - 2], A), v = dir(B, pts[c + t + 2]);
     for (const [m, m2] of [.8, 1.1, 1.5, 2, 2.5, 3].flatMap((a, _, all) => all.map(b => [a, b]))) { const L = dist(A, B) * m, M = dist(A, B) * m2, q = pts.map(p => p); for (let i = 1; i < 2 * t; i++) { const x = i / (2 * t), h1 = 2 * x ** 3 - 3 * x * x + 1, h2 = x ** 3 - 2 * x * x + x, h3 = 3 * x * x - 2 * x ** 3, h4 = x ** 3 - x * x; q[c - t + i] = [0, 1].map(a => h1 * A[a] + h2 * L * u[a] + h3 * B[a] + h4 * M * v[a]); } let low = 1e9; for (let i = c - t - 1; i <= c + t + 1; i++) low = Math.min(low, radius(q, i)); if (low > 12.5) { best = q; break; } } }
   if (!best) { console.log('corner left as it is at', c0 * STEP, worst); continue; } console.log('corner eased at', c0 * STEP, worst.toFixed(1)); pts = best;
 }

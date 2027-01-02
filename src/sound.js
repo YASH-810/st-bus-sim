@@ -75,10 +75,10 @@ export class Sound {
     const u = new SpeechSynthesisUtterance(text); u.voice = voice; u.lang = voice.lang; u.rate = 1.05; u.volume = .9; s.cancel(); s.speak(u);
   }
   update(b, c) { // c adds: throttle, horn, inside, blink, rain, near
-    const t = this.ctx.currentTime, L = this.last, set = (p, v, k = .06) => p.setTargetAtTime(v, t, k), v = Math.abs(b.v), load = b.shift ? 0 : c.throttle, mix = clamp((b.rpm - 900) / 700);
-    set(this.low.s.playbackRate, b.rpm / LOW); set(this.high.s.playbackRate, b.rpm / HIGH); set(this.jake.s.playbackRate, b.rpm / HIGH * .5);
-    const vol = .34 + load * .42 + mix * .1; set(this.low.g.gain, vol * Math.cos(mix * Math.PI / 2)); set(this.high.g.gain, vol * Math.sin(mix * Math.PI / 2) * .9); set(this.tone.frequency, 650 + load * 1700 + b.rpm * .35);
-    set(this.jake.g.gain, b.exhaust && v > 1 && c.throttle < .05 ? .75 * clamp(b.rpm / 1800) : 0); set(this.turbo.frequency, 900 + b.rpm * 1.9, .25); set(this.turboGain.gain, load * clamp((b.rpm - 1000) / 1400) * .022, .3);
+    const t = this.ctx.currentTime, L = this.last, set = (p, v, k = .06) => p.setTargetAtTime(v, t, k), v = Math.abs(b.v), age = b.spec?.old ? .84 : 1, load = b.shift ? 0 : c.throttle, mix = clamp((b.rpm - 900) / 700);
+    set(this.low.s.playbackRate, b.rpm / LOW * age); set(this.high.s.playbackRate, b.rpm / HIGH * age); // the old engine is deeper and rougher set(this.jake.s.playbackRate, b.rpm / HIGH * .5);
+    const vol = .34 + load * .42 + mix * .1; set(this.low.g.gain, vol * Math.cos(mix * Math.PI / 2)); set(this.high.g.gain, vol * Math.sin(mix * Math.PI / 2) * .9); set(this.tone.frequency, (650 + load * 1700 + b.rpm * .35) * (2 - age));
+    set(this.jake.g.gain, b.exhaust && v > 1 && c.throttle < .05 ? .75 * clamp(b.rpm / 1800) : 0); set(this.turbo.frequency, 900 + b.rpm * 1.9, .25); set(this.turboGain.gain, (age < 1 ? 0 : 1) * load * clamp((b.rpm - 1000) / 1400) * .022, .3);
     set(this.road.g.gain, clamp(v / 22) * .4); set(this.wind.g.gain, clamp(v / 22) ** 2 * .1); set(this.scrape.g.gain, b.scrape && v > .5 ? .35 : 0, .03);
     set(this.rain.g.gain, c.rain ? c.inside ? .3 : .16 : 0, .4); const q = c.near, by = q ? clamp(1 - (q.far - 3) / 24) ** 2 * clamp(Math.abs(q.c.v * q.c.dir - b.v) / 12) : 0; set(this.pass.g.gain, by * (q?.c.len > 7 ? .9 : .5), .08); set(this.pass.s.playbackRate, q?.c.len > 7 ? .6 : 1, .1);
     set(this.chat.g.gain, Math.max(c.inside ? clamp((c.people ?? 0) / 30) * .2 : 0, (c.stand ?? 0) * .22), .6); set(this.water.g.gain, clamp(1 - (c.fall ?? 1e9) / 70) ** 2 * .45, .3); if (!c.rain && !c.dark && t > this.birdAt) { if (this.birdAt && v < 14) this.bird(); this.birdAt = t + 2 + Math.random() * 9; }

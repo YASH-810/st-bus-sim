@@ -24,12 +24,12 @@ export function siteFor(map, s) {
 }
 
 export class Duty {
-  constructor(map, rand = Math.random) {
+  constructor(map, rand = Math.random, crowd = 1) { // crowd: more people at the stops in a holiday
     const up = map.y[map.n - 1] > map.y[0], all = map.stops ?? STOPS, list = up ? all : [...all].reverse(), last = list.length - 1, full = all.at(-1).at, mps = (map.json.kmh ?? [28, 35])[up ? 0 : 1] / 3.6;
     this.start = up ? 7.25 * 3600 : 16.5 * 3600;
     this.stops = list.map((p, i) => {
       const s = i === 0 ? 21.2 : i === last ? map.length - 16 : siteFor(map, (up ? p.at : full - p.at) / full * map.length);
-      return { ...p, s, due: this.start + (s - 21.2) / mps + i * DWELL, wait: i === last ? 0 : i ? 2 + (rand() * 5 | 0) : 9 + (rand() * 4 | 0), off: 0 };
+      return { ...p, s, due: this.start + (s - 21.2) / mps + i * DWELL, wait: i === last ? 0 : Math.round((i ? 2 + (rand() * 5 | 0) : 9 + (rand() * 4 | 0)) * crowd), off: 0 };
     });
     Object.assign(this, { rand, i: 0, phase: 'drive', time: 0, t: 0, aboard: 0, carried: 0, fares: 0, faults: {}, late: 0, done: false, called: false, usedAuto: false, hint: '', crew: null, pull: false, hold: '', g: 0, calm: 0, was: {} });
   }

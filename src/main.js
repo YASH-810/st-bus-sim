@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { RouteMap } from './map.js';
 import { World, rng } from './world.js';
 import { Fx } from './fx.js';
-import { Bus } from './bus.js';
+import { Bus, OLD, SPEC } from './bus.js';
 import { Traffic } from './traffic.js';
 import { Fleet } from './fleet.js';
 import { Duty, FAULTS, clockText } from './duty.js';
@@ -16,7 +16,7 @@ import { Figure, LOOKS, lookFor } from './person.js';
 import { SEATS, WHEEL } from './seats.js';
 import { Conductor } from './conductor.js';
 import { Stands } from './stand.js';
-import { Career, Ghost, card, clock as minutes, daily, today } from './career.js';
+import { Career, Ghost, card, clock as minutes, daily, fest } from './career.js';
 import { copy, give, resultCard } from './photo.js';
 import { ROUTES } from './atlas.js';
 import { Falls, Puffs } from './effects.js';
@@ -131,9 +131,9 @@ async function load(name) { // a route is fetched the first time it is chosen
 function start(dir, slot = 0, near = 0, day = null) {
   const rand = day ? rng(day.seed) : Math.random, best = career.c.best[`${route}-${dir}`]; Object.assign(trip, { dir, day, hot: false, last: -1, run: party.live ? null : new Ghost(), ghost: !party.live && best ? new Ghost(best.track) : null }); career.fresh = [];
   world?.dispose(); const { json, heights } = data[route]; $('credit').textContent = json.attribution;
-  map = new RouteMap(json, heights, dir === 'down'); world = new World(scene, map); duty = new Duty(map, rand); duty.stops[0].s += slot * 13; // in a room the buses stand one behind the other
+  map = new RouteMap(json, heights, dir === 'down'); world = new World(scene, map); duty = new Duty(map, rand, fest(day?.day)?.crowd); duty.stops[0].s += slot * 13; // in a room the buses stand one behind the other
   traffic = new Traffic(map, duty.stops, rand, low ? 8 : 12); world.addStops(duty.stops); stands?.close(); stands = new Stands(world.stops); falls = new Falls(world); if (party.live) traffic.all = []; traffic.keep = party.convoy ? 4 : 0; parkBuses(); world.setLevel(level); fx.cut = true; $('result').hidden = true;
-  foot = null; crew.clear(); party.news = null; const k = duty.stops.findLastIndex((q, i) => q.s < near && i < duty.stops.length - 1); bus = new Bus(map, k > 0 ? duty.stops[k].s - 6.2 : 15 + slot * 13); if (k > 0) duty.join(k); bus.parked = false; model.setBoard(map.places[0].mr, map.places.at(-1).mr); Object.assign(ctl, { door: false, signal: 0, wipers: false });
+  foot = null; crew.clear(); party.news = null; const k = duty.stops.findLastIndex((q, i) => q.s < near && i < duty.stops.length - 1); bus = new Bus(map, k > 0 ? duty.stops[k].s - 6.2 : 15 + slot * 13); if (k > 0) duty.join(k); bus.spec = career.c.look.bus ? OLD : SPEC; bus.parked = false; model.setBoard(map.places[0].mr, map.places.at(-1).mr); Object.assign(ctl, { door: false, signal: 0, wipers: false });
   auto = false; arrived = 0; Object.assign(input, { throttle: 0, brake: 0, steer: 0 }); world.update(bus.x, bus.z, 1500); snap = true;
 }
 // Friends' room: the leader's choice of road and sky starts the same drive for everyone
@@ -200,9 +200,9 @@ async function go(b, to, dir, day) {
 // Menu: the duty of the day and the driver card
 function menu() {
   const d = daily(), r = ROUTES.find(q => q.id === d.map), k = d.dir === 'up' ? 0 : 1, mine = career.c.days[d.day]; $('daily').replaceChildren(`आजची ड्युटी: ${r.name}, ${r.ends[k][0]} to ${r.ends[1 - k][0]}`, Object.assign(document.createElement('small'), { textContent: `${TIMES[d.time].name}${d.rain ? ', rain' : ''}. Same road, weather and traffic for everyone today. ${mine === undefined ? '+50 points' : `Your best: ${mine} / 100`}` }));
-  $('today').hidden = party.live; card($('record'), career, dress);
+  const f = fest(); $('fest').textContent = f ? `${f.mr} ${f.name}. ${f.text} Points × ${f.bonus}.` : ''; $('today').hidden = party.live; card($('record'), career, dress);
 }
-function dress() { model?.dress(career.c.look); party.dress(career.c.look); if (sound) sound.horn = career.c.look.horn; }
+function dress() { const look = { ...career.c.look }; look.deco ||= fest()?.garland ?? 0; model?.dress(look); party.dress(look); if (bus) { bus.spec = look.bus ? OLD : SPEC; bus.gear = Math.min(bus.gear, bus.spec.gears.length); } if (sound) sound.horn = career.c.look.horn; }
 $('daily').onclick = () => { const d = daily(); sideways(); go($('daily'), d.map, d.dir, d); };
 let ghosts = true; $('ghost').onclick = () => { ghosts = !ghosts; $('ghost').textContent = `Ghost bus: ${ghosts ? 'on' : 'off'}`; $('ghost').setAttribute('aria-pressed', ghosts); };
 // Photo mode: the world waits (not in a room, where it cannot) and the camera goes round the bus
@@ -242,7 +242,7 @@ function result() {
   const d = duty, n = d.score, late = Math.round(d.late / 60), word = n >= 90 ? 'शाब्बास! Excellent duty' : n >= 70 ? 'Good duty' : n >= 50 ? 'Fair duty' : 'The depot manager wants a word';
   const together = party.convoy?.score(party.drivers(bus), map.length);
   const rows = [...(together >= 0 && together !== null ? [['Convoy score', `${together} / 100`]] : []), ['Passengers carried', d.carried], ['Fares collected', '₹' + d.fares], ['Arrival', late > 0 ? `${late} min late` : 'On time'], ...(d.crew?.asked ? [[`Tickets by ${d.crew.name}`, `${d.crew.right} of ${d.crew.asked} right`], ['Crew score', `${d.crewScore} / 100`]] : []), ...Object.entries(d.faults).map(([k, c]) => [FAULTS[k][0], `${c} × −${FAULTS[k][1]}`])];
-  const km = map.length / 1000, earned = career.finish({ map: route, dir: trip.dir, score: n, km, auto: d.usedAuto, hot: trip.hot, convoy: together >= 0 && together !== null ? together : 0, day: trip.day?.day, time: d.time, track: trip.run && !d.usedAuto ? trip.run.track : null }); rows.unshift(...earned); menu();
+  const km = map.length / 1000, earned = career.finish({ map: route, dir: trip.dir, score: n, km, auto: d.usedAuto, hot: trip.hot, convoy: together >= 0 && together !== null ? together : 0, bonus: fest(trip.day?.day)?.bonus, day: trip.day?.day, time: d.time, track: trip.run && !d.usedAuto ? trip.run.track : null }); rows.unshift(...earned); menu();
   const share = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Share this result' }), photo0 = shot, [a, b] = [map.places[0], map.places.at(-1)]; share.onclick = async () => { share.textContent = await give(resultCard(photo0, { title: 'घाट ड्युटी  Ghat Duty', route: `${a.mr} ते ${b.mr}  ${a.name} to ${b.name}`, score: n, lines: [`${word}. ${d.carried} passengers, ${minutes(d.time)} min`, location.host] }), 'ghat-duty-result', `${a.name} to ${b.name}: ${n} / 100. ${location.origin}`) || 'Share this result'; };
   $('result').replaceChildren(...[['h2', `${d.usedAuto ? 'Auto driver helped: ' : ''}${n} / 100`], ['b', word], ...rows.map(r => ['p', r.join(': ')])].map(([tag, text]) => Object.assign(document.createElement(tag), { textContent: text })), ...photo0 ? [share] : []); $('result').hidden = false;
 }
@@ -366,7 +366,7 @@ function draw(dt) {
 let isReady; const ready = new Promise(ok => { isReady = ok; }); // the bus model has loaded
 async function boot() {
   if (SHOT?.map) route = SHOT.map; const [loaded] = await Promise.all([loadBus(import.meta.env.BASE_URL + 'models/lalpari.dat'), load(route)]);
-  model = loaded; scene.add(model.root); setTime(0);
+  model = loaded; scene.add(model.root); rain ||= !SHOT && !!fest()?.rain; setTime(0);
   start('up'); dress(); menu(); $('resume').hidden = true; $('load').textContent = 'Painting the bus… the first visit takes longest'; await model.warm(renderer, scene, camera); isReady(); renderer.setAnimationLoop(frame); if (!SHOT) model.warmRest(renderer, scene, camera);
   for (const b of document.querySelectorAll('[data-dir],#daily')) b.disabled = false;
   $('load').remove();

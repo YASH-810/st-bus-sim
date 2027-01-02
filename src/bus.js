@@ -8,20 +8,22 @@ export const SPEC = {
   maxSteer: 42 * Math.PI / 180, grip: .6, brake: 75000,
   drag: 3.6, roll: .009, brakeHeat: 110000, brakeCool: 1 / 420,
 };
+// The older green ST bus: five gears, less pull, and brakes that get hot sooner
+export const OLD = { ...SPEC, old: true, mass: 12200, gears: [6.9, 4, 2.4, 1.5, 1], torque: 530, redline: 2450, limiter: 70 / 3.6, brakeHeat: 88000 };
 const G = 9.81, clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-const torqueAt = rpm => SPEC.torque * clamp(.55 + .45 * (rpm - 600) / 600, .55, 1) * clamp(1 - (rpm - 1900) / 1500, .5, 1) * (rpm > SPEC.redline ? 0 : 1);
+const torqueAt = (rpm, S) => S.torque * clamp(.55 + .45 * (rpm - 600) / 600, .55, 1) * clamp(1 - (rpm - 1900) / 1500, .5, 1) * (rpm > S.redline ? 0 : 1);
 
 export class Bus {
-  constructor(map, s = 15) { this.map = map; this.auto = true; this.place(s); }
+  constructor(map, s = 15, spec = SPEC) { this.map = map; this.spec = spec; this.auto = true; this.place(s); }
   place(s) {
     const r = this.map.at(s), lane = this.map.lane(s), q = this.map.at(s, lane);
-    Object.assign(this, { x: q.x, z: q.z, y: q.y, heading: q.heading, idx: q.i, s, v: 0, steer: 0, gear: 1, rpm: SPEC.idle, shift: 0, air: 8.5, lastBrake: 0,
+    Object.assign(this, { x: q.x, z: q.z, y: q.y, heading: q.heading, idx: q.i, s, v: 0, steer: 0, gear: 1, rpm: this.spec.idle, shift: 0, air: 8.5, lastBrake: 0,
       temp: this.temp ?? 40, pitch: 0, roll: 0, rollV: 0, grade: 0, parked: true, exhaust: false, scrape: 0, side: lane, accel: 0 });
   }
-  ratio(g = this.gear) { return (g < 0 ? -SPEC.reverse : SPEC.gears[g - 1]) * SPEC.final; }
-  setGear(g) { if (g !== this.gear && g >= -1 && g && g <= SPEC.gears.length && (g > 0 === this.gear > 0 || Math.abs(this.v) < .5)) { this.gear = g; this.shift = .6; } }
+  ratio(g = this.gear) { return (g < 0 ? -this.spec.reverse : this.spec.gears[g - 1]) * this.spec.final; }
+  setGear(g) { if (g !== this.gear && g >= -1 && g && g <= this.spec.gears.length && (g > 0 === this.gear > 0 || Math.abs(this.v) < .5)) { this.gear = g; this.shift = .6; } }
   step(dt, { throttle = 0, brake = 0, steer = 0 }) {
-    const S = SPEC, sp = Math.abs(this.v), hold = S.grip * (this.wet ? .72 : 1); // a wet road holds less
+    const S = this.spec, sp = Math.abs(this.v), hold = S.grip * (this.wet ? .72 : 1); // a wet road holds less
     // Steering: less lock at speed, and the wheel takes time to turn.
     const lock = Math.min(S.maxSteer, Math.atan(S.wheelbase * 4.5 / Math.max(1, sp * sp)));
     const rate = (.75 - Math.min(.45, sp * .02)) * dt;
@@ -34,7 +36,7 @@ export class Bus {
     const load = S.mass * G * (this.grade + S.roll) + S.drag * sp * sp;
     if (this.auto && this.gear > 0 && !this.shift) {
       const up = this.gear < S.gears.length && this.rpm > 1500 + 600 * throttle && throttle > .05 && !this.exhaust
-        && torqueAt(this.rpm * this.ratio(this.gear + 1) / this.ratio()) * this.ratio(this.gear + 1) * S.eff / S.tyre > load * 1.15;
+        && torqueAt(this.rpm * this.ratio(this.gear + 1) / this.ratio(), S) * this.ratio(this.gear + 1) * S.eff / S.tyre > load * 1.15;
       const slow = this.exhaust || brake > .1;
       const downRpm = this.gear > 1 ? this.rpm * this.ratio(this.gear - 1) / this.ratio() : Infinity;
       if (up) this.setGear(this.gear + 1);
@@ -42,7 +44,7 @@ export class Bus {
     }
     let drive = 0;
     if (!this.shift) {
-      let t = throttle * torqueAt(this.rpm);
+      let t = throttle * torqueAt(this.rpm, S);
       if (sp > S.limiter) t = 0;
       if (throttle < .05 && sp > 1) t = -(this.exhaust ? 330 : 90) * Math.min(1, this.rpm / 1800) * Math.sign(this.v * this.ratio());
       drive = t * this.ratio() * (t > 0 ? S.eff : 1) / S.tyre;
