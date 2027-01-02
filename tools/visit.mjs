@@ -11,7 +11,7 @@ try {
   const js = async text => { const m = await send('Runtime.evaluate', { expression: text, returnByValue: true }); if (m.result?.exceptionDetails) throw new Error(m.result.exceptionDetails.exception?.description); return m.result?.result?.value; };
   const until = async (what, text, s) => { const end = Date.now() + s * 1000; while (Date.now() < end) { if (await js(text)) return console.log(`${((Date.now() - t0) / 1000).toFixed(0)} s: ${what}`); await wait(500); } throw new Error(`${what}: not after ${s} s. Stage: ${await js('document.getElementById("stage")?.textContent')}`); };
   await send('Runtime.enable'); await send('Page.enable'); await send('Page.navigate', { url: 'http://localhost:5190/' });
-  await until('menu', `document.getElementById('menu')?.dataset.page === 'home' && !document.getElementById('menu').hidden`, 60);
+  await until('menu', `document.getElementById('menu')?.dataset.page === 'home' && !document.getElementById('menu').hidden && document.readyState === 'complete' && !!document.querySelector('[data-map="wai-panchgani"]')?.onclick`, 60);
   const early = await js(`performance.getEntriesByType('resource').map(r => r.name).filter(n => /\\/(map|models)\\//.test(n)).join()`); if (early) throw new Error('the menu loaded the game: ' + early);
   await js(`document.querySelector('[data-go=solo]').click()`); await js(`document.querySelector('[data-map="wai-panchgani"]').click()`);
   await until('loading screen', `!document.getElementById('loading').hidden`, 20); await until('driving', `document.getElementById('loading').hidden && !document.getElementById('hud').hidden`, 600);
