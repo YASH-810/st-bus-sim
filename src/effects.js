@@ -1,7 +1,7 @@
 // Smoke, dust and monsoon waterfalls. Cheap enough for phones: one draw for all puffs, one for the falls.
 // ponytail: soft round puffs moved by the CPU. Try Effekseer if they ever need to look like film smoke.
 import * as THREE from 'three';
-import { rng } from './world.js';
+import { rng } from '../server/rules.js';
 
 const MAX = 180, TAIL = '\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}';
 export class Puffs {
@@ -26,17 +26,28 @@ export class Puffs {
   }
 }
 
-// Streams down the cut slopes beside a hill road, only while it rains
+// Where streams come down the cut slopes beside a hill road. Found before the trees are planted, so that nothing hides them.
+export function gullies(m) {
+  const r = rng(77), out = [];
+  for (let s = 700; s < m.length - 700 && out.length < 24; s += 40) for (const sd of [1, -1]) {
+    const at = m.at(s), top = m.at(s, sd * (at.half + 15)); if (m.kindAt(s) || m.terrain(top.x, top.z) < at.y + 7 || out.some(q => Math.abs(q.s - s) < 320) || m.legs(top.x, top.z).some(l => Math.abs(l.s - s) > 60 && l.d < l.half + 8)) continue;
+    out.push({ s, sd, half: at.half, w: 1.3 + r() * 1.6, sway: r() * 6, x: at.x, y: at.y, z: at.z });
+  }
+  return out;
+}
+// The water itself, only while it rains
 export class Falls {
   constructor(world) {
-    const m = world.map, r = rng(77), P = [], UV = [], I = []; this.spots = [];
-    for (let s = 700; s < m.length - 700 && this.spots.length < 24; s += 40) for (const sd of [1, -1]) {
-      const at = m.at(s), h = at.half, top = m.at(s, sd * (h + 15)), y = m.terrain(top.x, top.z); if (m.kindAt(s) || y < at.y + 7 || this.spots.some(q => Math.abs(q.s - s) < 320) || m.legs(top.x, top.z).some(l => Math.abs(l.s - s) > 60 && l.d < l.half + 8) || (world.stops ?? []).some(q => Math.abs(q.s - s) < 60)) continue;
-      const w = 1.3 + r() * 1.6, n = 12, b = P.length / 3, sway = r() * 6; this.spots.push({ s, x: at.x, y: at.y, z: at.z });
-      for (let j = 0; j <= n; j++) { const off = h + 15 - (12.9 * j) / n; for (const e of [-1, 1]) { const q = m.at(s + Math.sin(j * .6 + sway) * .6 + e * w * (.5 + .5 * j / n), sd * off); P.push(q.x, Math.max(m.terrain(q.x, q.z), at.y - .2) + .28, q.z); UV.push(e * .5 + .5, j / n); } if (j < n) { const k = b + j * 2; I.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); } }
+    const m = world.map, P = [], UV = [], I = [], n = 24; this.spots = world.gullies.filter(q => !(world.stops ?? []).some(p => Math.abs(p.s - q.s) < 60));
+    for (const { s, sd, half, w, sway, y } of this.spots) {
+      const b = P.length / 3; let low = Infinity;
+      for (let j = 0; j <= n; j++) { // level from edge to edge, above every bump of the coarser ground drawn there, and never uphill
+        const off = half + 15 - 12.9 * j / n, pair = [-1, 1].map(e => m.at(s + Math.sin(j * .3 + sway) * .6 + e * w * (.5 + .5 * j / n), sd * off)); let top = y - .2; for (const q of pair) for (const [a, c] of [[0, 0], [2, 0], [-2, 0], [0, 2], [0, -2]]) top = Math.max(top, m.terrain(q.x + a, q.z + c)); low = Math.min(low, top + .12);
+        pair.forEach((q, e) => { P.push(q.x, low, q.z); UV.push(e, j / n); }); if (j < n) { const k = b + j * 2; I.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+      }
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(UV, 2)); g.setIndex(I);
-    this.o = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { time: { value: 0 }, light: { value: 1 } }, vertexShader: 'varying vec2 v; void main(){ v=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: `uniform float time,light; varying vec2 v; float h(vec2 p){p=fract(p*vec2(.1031,.1130));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);} float n(vec2 p){vec2 i=floor(p),f=fract(p);f*=f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y);}
+    this.o = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -40, uniforms: { time: { value: 0 }, light: { value: 1 } }, vertexShader: 'varying vec2 v; void main(){ v=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: `uniform float time,light; varying vec2 v; float h(vec2 p){p=fract(p*vec2(.1031,.1130));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);} float n(vec2 p){vec2 i=floor(p),f=fract(p);f*=f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y);}
       void main(){ float a=n(vec2(v.x*9.,v.y*7.-time*2.6))*.6+n(vec2(v.x*23.,v.y*16.-time*4.5))*.4, e=smoothstep(0.,.25,v.x)*smoothstep(1.,.75,v.x)*smoothstep(0.,.06,v.y); gl_FragColor=vec4(mix(vec3(.45,.5,.5),vec3(.95),a)*light,e*smoothstep(.22,.7,a+.12)*.85);` + TAIL }));
     this.o.frustumCulled = false; this.o.visible = false; if (I.length) world.root.add(this.o);
   }

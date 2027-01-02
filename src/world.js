@@ -4,6 +4,7 @@ import { KERB, YARD } from './map.js';
 import { material as cloth, queue } from './person.js';
 import { Scenery, surfaces } from './look.js';
 import { rng } from '../server/rules.js';
+import { gullies } from './effects.js';
 
 const COVER = ['#a39a58', '#4c6631', '#84884a', '#a09a56', '#98a04c', '#a08d6e', '#a98c66', '#ddd', '#7d7a5c', '#6f8450'].map(c => new THREE.Color(c)), CROP = ['#7f9a3e', '#a8a24e', '#8a6f4a', '#b5a35a', '#6c8f3a', '#99804f', '#8fa348'].map(c => new THREE.Color(c));
 const CHUNK = 200, NEAR = 5, FAR = 25, VIEW = 1900;
@@ -31,7 +32,7 @@ export class World {
     this.map = map; this.chunks = new Map(); this.root = new THREE.Group(); scene.add(this.root); this.scene = scene; this.segments = [];
     const grain = texture(256, 256, (g, w, h) => { g.fillStyle = '#e4e4e4'; g.fillRect(0, 0, w, h); speckle(g, w, h, 9000, ['#fff', '#c4c4c4', '#d8d8d8', '#b2b2b2']); });
     this.ground = new THREE.MeshLambertMaterial({ vertexColors: true, map: grain });
-    this.solids = []; this.mats = {}; this.taken = new Set(); this.parked = []; this.road(); this.barriers(); this.parapets(); this.reserve(); this.surroundings(); this.buildings(); this.trees(); this.stones(); this.structures(); this.boards();
+    this.solids = []; this.mats = {}; this.taken = new Set(); this.parked = []; this.road(); this.barriers(); this.parapets(); this.reserve(); this.surroundings(); this.buildings(); this.gullies = gullies(map); for (const q of this.gullies) for (const ds of [-9, 0, 9]) for (const off of [3, 9, 15]) { const p = map.at(q.s + ds, q.sd * (q.half + off)); this.take(p.x, p.z); } this.trees(); this.stones(); this.structures(); this.boards();
   }
   // Ground already used by a house, side road or water, in 8 m squares
   take(x, z, r = 0) { for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) this.taken.add((Math.floor(x / 8) + a) * 100003 + Math.floor(z / 8) + b); }
