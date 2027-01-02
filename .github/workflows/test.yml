@@ -1,0 +1,31 @@
+# Every pushed branch is tested here. Only a commit that passes all jobs goes on to main, which is the live game.
+name: test
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [quick, traffic, shared, room, visit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - if: matrix.part == 'quick'
+        run: node --test $(ls src/*.test.js | grep -vE '(traffic|shared|room)\.test\.js')
+      - if: contains(fromJSON('["traffic","shared","room"]'), matrix.part)
+        run: node --test src/${{ matrix.part }}.test.js
+      - if: matrix.part == 'visit'
+        run: npm run build && node tools/visit.mjs
