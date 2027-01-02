@@ -21,11 +21,14 @@ function noiseBuffer(ctx, s = 2) { const b = ctx.createBuffer(1, ctx.sampleRate 
 
 // A busload of people talking, without words: a dozen voices, each a buzz shaped by two moving vowels and broken into syllables.
 function crowd(ctx) {
-  const sr = ctx.sampleRate, n = sr * 6, buf = ctx.createBuffer(1, n, sr), d = buf.getChannelData(0); let peak = 0;
+  const sr = 11025, n = sr * 6, d = new Float32Array(n); let peak = 0; // muffled anyway, so a low rate will do: it is made while the drive starts
   for (let k = 0; k < 12; k++) {
     const f0 = k % 3 ? 105 + Math.random() * 45 : 190 + Math.random() * 60, rate = 3.4 + Math.random() * 1.6, off = Math.random() * 9, A = .5 + Math.random() * .5; let ph = 0, a1 = 0, a2 = 0, b1 = 0, b2 = 0;
-    const r1 = .985, r2 = .98; for (let i = 0; i < n; i++) { const t = i / sr, e = Math.max(0, Math.sin(Math.PI * rate * t + off)) ** 1.5 * (Math.sin(t * 2.094 * (1 + k % 2) + off) > -.2 ? 1 : 0); ph += f0 * (1 + .09 * Math.sin(t * 1.047 * 3 + off)) / sr; if (ph > 1) ph -= 1; const x = (ph < .1 ? 1 : 0) * e, w = 2 * Math.PI / sr, F = 480 + 220 * Math.sin(t * 2.094 * 4 + off * 3), H = 1500 + 420 * Math.sin(t * 1.047 * 7 + off);
-      const y = x + 2 * r1 * Math.cos(w * F) * a1 - r1 * r1 * a2; a2 = a1; a1 = y; const z = x + 2 * r2 * Math.cos(w * H) * b1 - r2 * r2 * b2; b2 = b1; b1 = z; d[i] += (y + z * .5) * A; }
+    const r1 = .985, r2 = .98, w = 2 * Math.PI / sr; let e = 0, step = 0, p1 = 0, p2 = 0;
+    for (let i = 0; i < n; i++) {
+      if (i % 32 === 0) { const t = i / sr; e = Math.max(0, Math.sin(Math.PI * rate * t + off)) ** 1.5 * (Math.sin(t * 2.094 * (1 + k % 2) + off) > -.2 ? 1 : 0); step = f0 * (1 + .09 * Math.sin(t * 1.047 * 3 + off)) / sr; p1 = 2 * r1 * Math.cos(w * (480 + 220 * Math.sin(t * 2.094 * 4 + off * 3))); p2 = 2 * r2 * Math.cos(w * (1500 + 420 * Math.sin(t * 1.047 * 7 + off))); } // the slow parts change 340 times a second
+      ph += step; if (ph > 1) ph -= 1; const x = ph < .1 ? e : 0, y = x + p1 * a1 - r1 * r1 * a2, z = x + p2 * b1 - r2 * r2 * b2; a2 = a1; a1 = y; b2 = b1; b1 = z; d[i] += (y + z * .5) * A;
+    }
   }
   for (let i = 0; i < 2000; i++) { const k = i / 2000; d[i] = d[i] * k + d[n - 2000 + i] * (1 - k); } const m = n - 2000, out = ctx.createBuffer(1, m, sr), o = out.getChannelData(0); for (let i = 0; i < m; i++) peak = Math.max(peak, Math.abs(d[i])); for (let i = 0; i < m; i++) o[i] = d[i] * .8 / peak; return out;
 }
