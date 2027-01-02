@@ -148,9 +148,13 @@ const chat = new Chat(party, () => !!foot || !bus || Math.abs(bus.v) < .3), voic
 function voiceKey() { $('voice').textContent = `Voice: ${voice.on ? 'on' : 'off'}`; $('voice').setAttribute('aria-pressed', voice.on); $('voicenote').hidden = !voice.on; }
 $('voice').onclick = async () => { const t = voice.toggle(); voiceKey(); await t; voiceKey(); };
 const skyLocked = () => party.live ? !party.lead : !!trip.day && running;
-// Phones: full screen and sideways. Must be called straight from a tap. iPhones refuse both, so #turn asks the player instead.
+// Phones: full screen and sideways. Must be called straight from a tap. iPhones refuse both; index.html turns the page there.
+// #turn is left for when another site shows the game upright in its own frame.
 const touch = matchMedia('(pointer:coarse)'), upright = matchMedia('(pointer:coarse) and (orientation:portrait)');
-async function sideways() { if (!touch.matches) return; try { if (!document.fullscreenElement) await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); await screen.orientation.lock('landscape'); } catch { /* not allowed here */ } }
+async function sideways() { if (!touch.matches) return; await fill(); }
+async function fill() { try { if (!outer.document.fullscreenElement) await outer.document.documentElement.requestFullscreen({ navigationUI: 'hide' }); await outer.screen.orientation.lock('landscape'); } catch { /* not allowed here */ } }
+$('full').hidden = !outer.document.fullscreenEnabled; $('full').onclick = () => outer.document.fullscreenElement ? outer.document.exitFullscreen() : fill();
+outer.document.addEventListener('fullscreenchange', () => { $('full').lastElementChild.textContent = outer.document.fullscreenElement ? 'Leave full screen' : 'Full screen'; });
 $('turn').onclick = sideways;
 function show(play) { running = play; $('menu').hidden = play; $('hud').hidden = !play; $('resume').hidden = play || !bus || party.live && !party.room.route; keys.clear(); if (!play && party.live && bus) { bus.v = 0; bus.parked = true; party.tell(bus, ctl, { brake: 0, horn: false, aboard: duty.aboard, away: true, out: !!foot }, true); } // the others see a parked bus
   document.activeElement?.blur();
