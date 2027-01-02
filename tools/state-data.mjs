@@ -10,6 +10,7 @@ const wait = s => new Promise(r => setTimeout(r, s * 1000));
 const QUERY = {
   districts: 'rel["boundary"="administrative"]["admin_level"="5"](area.a);out geom;',
   trunk: 'way["highway"~"^(motorway|trunk)$"](area.a);out tags geom;',
+  sea: 'way["highway"~"^(motorway|trunk)$"](18.9,72.78,19.06,72.84);out tags geom;', // the Bandra-Worli Sea Link: its middle lies outside the state's area
   rail: 'way["railway"="rail"]["service"!~"."](area.a);out tags geom;',
   river: 'way["waterway"="river"](area.a);out tags geom;',
   water: 'way["natural"="water"](area.a);out tags geom;rel["natural"="water"](area.a);out geom;',
@@ -207,7 +208,7 @@ export default async function () {
   });
 
   const roads = type => {
-    const list = raw.trunk.filter(w => w.tags.highway === type), all = [];
+    const list = [...new Map([...raw.trunk, ...raw.sea].map(w => [w.id, w])).values()].filter(w => w.tags.highway === type), all = [];
     for (const [ref, part] of group(list, w => roadRef(w.tags.ref))) for (const l of join(part.map(line))) all.push(Object.assign(l, { ref }));
     // thin() knows only lines, so the number comes back from the road the middle of each piece lay on
     const at = new Map(); for (const l of all) for (const p of dense(l, LIMIT / 2)) { const k = p.map(v => Math.round(v * 4)) + ''; if (!at.has(k)) at.set(k, []); at.get(k).push([p, l.ref]); }
