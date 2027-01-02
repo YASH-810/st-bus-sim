@@ -85,6 +85,12 @@ for (const rev of [false, true]) test(`khopoli to lonavala, stand to stand: town
   console.log({ rev, steep, radius: 1 / tight, where, minutes: d.time / 60, lates, hot, hit: [...new Set(hit)].slice(0, 9), faults: d.faults, score: d.score, stops: d.stops.map(q => Math.round(q.s)), at: b.s });
   assert.ok(steep < .1); assert.ok(1 / tight > 11); assert.ok(d.done); assert.equal(hit.length, 0); assert.equal(d.score, 100);
 });
+test('land beside the road has no straight cliffs where the search for the road ends', () => {
+  for (const name of ['wai-panchgani', 'tamhini-ghat', 'malshej-ghat']) {
+    const b0 = readFileSync(`public/map/${name}.dat`), m = new RouteMap(JSON.parse(readFileSync(`public/map/${name}.json`, 'utf8')), new Int16Array(b0.buffer.slice(b0.byteOffset, b0.byteOffset + b0.length)));
+    for (let s = 150; s < m.length - 150; s += 40) { const p = m.at(s), c = Math.round(p.x / 40) * 40, r = Math.round(p.z / 40) * 40; for (let k = -2; k <= 2; k++) for (let o = -90; o <= 90; o += 15) for (const [x, z, dx, dz] of [[c + k * 40, p.z + o, .01, 0], [p.x + o, r + k * 40, 0, .01]]) { const step = Math.abs(m.terrain(x - dx, z - dz) - m.terrain(x + dx, z + dz)); assert.ok(step < 1, `${name} at ${s}: a ${step.toFixed(1)} m step`); } }
+  }
+});
 for (const name of ['tamhini-ghat', 'malshej-ghat']) for (const rev of [false, true]) test(`${name}: a clean duty from the foot to the plateau ${rev ? 'down' : 'up'}`, () => {
   const j = JSON.parse(readFileSync(`public/map/${name}.json`, 'utf8')), b0 = readFileSync(`public/map/${name}.dat`), m = new RouteMap(j, new Int16Array(b0.buffer.slice(b0.byteOffset, b0.byteOffset + b0.length)), rev); let steep = 0, tight = 0, where = 0;
   for (let i = 1; i < m.n; i++) { steep = Math.max(steep, Math.abs(m.y[i] - m.y[i - 1]) / (m.s[i] - m.s[i - 1])); if (Math.abs(m.curv[i]) > tight) { tight = Math.abs(m.curv[i]); where = m.s[i]; } }

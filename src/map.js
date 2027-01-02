@@ -102,13 +102,15 @@ export class RouteMap {
     return ((h[k] * (1 - u) + h[k + 1] * u) * (1 - v) + (h[k + nx] * (1 - u) + h[k + nx + 1] * u) * v) / 10;
   }
   // Ground cut and filled to fit the road. Farthest leg first, so the nearest one wins.
+  // The bank fades into natural ground before HASH metres: legs() may not see the road from farther away, and the bank would end in a cliff.
   terrain(x, z, cell = 5) {
     let h = this.ground(x, z);
     const legs = this.legs(x, z);
     for (let k = legs.length - 1; k >= 0; k--) {
       const q = legs[k], kind = this.kind[q.i]; if (kind) { if (q.d < q.half + 4) h = kind === 2 ? Math.max(h, q.y + 12) : Math.min(h, q.y - 4); continue; }
       const flat = q.half + 1.5 + cell * .75 + (q.side > 0 ? this.yard(q.s) * (YARD + 17) : 0), e = Math.max(0, q.d - flat), base = q.y - .35;
-      h = Math.min(base + e * 1.1, Math.max(base - e * .9, h));
+      const from = Math.max(20, flat), t = Math.min(1, Math.max(0, (q.d - from) / Math.max(HASH - 1 - from, 8)));
+      h += (Math.min(base + e * 1.1, Math.max(base - e * .9, h)) - h) * (1 - t * t * (3 - 2 * t));
     }
     return h;
   }
