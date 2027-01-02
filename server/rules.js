@@ -3,6 +3,8 @@ export const MAX = 8, ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ', CODE = /^[A-HJ-NP-Z]{6}$
 export const MAPS = ['wai-panchgani', 'khopoli-lonavala', 'missing-link'];
 export const cleanName = s => mild([...String(s ?? '').normalize('NFC').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}<>]/gu, '').replace(/\s+/g, ' ').trim()].slice(0, 16).join('')) || 'Driver';
 export const cleanRoute = r => r && MAPS.includes(r.map) && ['up', 'down'].includes(r.dir) ? { map: r.map, dir: r.dir, convoy: !!r.convoy } : null;
+// How a player's bus looks: paint, garland, and which bus
+export const cleanLook = o => Object.fromEntries(['paint', 'deco', 'bus'].map(k => [k, Number.isInteger(o?.[k]) && o[k] >= 0 && o[k] < 20 ? o[k] : 0]));
 export const cleanSky = s => s && [0, 1, 2].includes(s.time) ? { time: s.time, rain: !!s.rain } : null;
 // A ride: which player's bus (0 is none) and the place in it: -1 standing, 0 conductor, then the seats
 export const cleanRide = (bus, seat) => Number.isInteger(bus) && bus >= 0 && Number.isInteger(seat) && seat >= -1 && seat <= 34;

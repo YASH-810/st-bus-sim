@@ -64,6 +64,12 @@ function weather(mat, ao, kind, off = [0, 0, 0]) {
   mat.customProgramCacheKey = () => kind + !!ao;
 }
 
+// Paint by part. An empty one is the red of the real Lalpari
+const PAINTS = [{}, { red: '#1f5fa8', band: '#123252', gold: '#e9e4d2' }, { red: '#e2701a', band: '#5a2410', gold: '#f6e7b0' }, { red: '#a98424', band: '#1c1710', gold: '#fff3c4' }], GREEN = { red: '#8fbf9a', band: '#1d5a3b', gold: '#e06a1a', grille: '#2b5f9a' }, COAT = ['red', 'band', 'gold', 'grille'];
+function garland() {
+  const g = mergeGeometries(Array.from({ length: 34 }, (_, i) => { const x = i / 33 * 2 - 1, q = new THREE.IcosahedronGeometry(.032, 1).translate(x * .92, 1.3 + .12 * x * x, .1), c = new THREE.Color(i % 3 ? '#f08a12' : '#f6c21c'), n = q.attributes.position.count; q.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: n }, () => c.toArray()).flat(), 3)); return q; }));
+  const o = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true })); o.position.z = SPEC.wheelbase + SPEC.front; return o;
+}
 export async function loadBus(url) {
   const unpack = async () => { const r = await fetch(url); if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`); return new GLTFLoader().parseAsync(await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(), ''); };
   const light = async () => { const r = await fetch(url.replace('.dat', '-far.dat')); if (!r.ok) throw new Error('no light model'); return new Uint32Array(await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()); };
@@ -186,9 +192,18 @@ export async function loadBus(url) {
     };
     const shell = join(body, 'flatBody'), gate = join(door, 'flatDoor'); gate.position.copy(door.position); shell.add(gate); out.add(shell); wheels.forEach((w, i) => { const q = join(w.o, 'flatWheel' + i); q.position.copy(w.o.position); out.add(q); }); return joined = out;
   };
+  // Each bus gets its own copies of the painted parts; they share the shaders, so a new colour costs nothing
+  const dresser = (top, hang) => {
+    let was = '0,0,0', flowers; const own = new Map(), tone = new THREE.Color();
+    return look => {
+      const { paint = 0, deco = 0, bus = 0 } = look ?? {}, key = [paint, deco, bus].join(); if (key === was) return; was = key; flat(); const P = bus ? GREEN : PAINTS[paint] ?? {};
+      top.traverse(m => { const o = m.material; if (!COAT.includes(o?.name)) return; let c = own.get(o); if (!c) { c = Object.assign(o.clone(), { onBeforeCompile: o.onBeforeCompile, customProgramCacheKey: o.customProgramCacheKey }); c.userData.first = o.color.clone(); own.set(o, c); own.set(c, c); } m.material = c; c.color.copy(P[o.name] ? tone.set(P[o.name]) : c.userData.first); });
+      if (deco && !flowers) hang.add(flowers = garland()); if (flowers) flowers.visible = !!deco;
+    };
+  };
   let spin = 0, squat = 0, doorAt = 0, wipe = 0, turn = 0, tick = 0; const at = new THREE.Vector3(); const lx = new THREE.Vector2();
   return {
-    root, body, eye: new THREE.Vector3(-.74, 2.44, 6.1), mirrors,
+    root, body, dress: dresser(root, body), eye: new THREE.Vector3(-.74, 2.44, 6.1), mirrors,
     setNear(on) { if (on !== near) { near = on; for (const [q, full, few] of detail) q.setIndex(on ? full : few); } },
     // A light copy for parked buses. Its parts are joined by material, so one costs tens of draw calls instead of hundreds.
     spare() { return flat().clone(true); },
@@ -196,7 +211,7 @@ export async function loadBus(url) {
     friend() {
       const o = this.spare(), own = {}, get = n => o.getObjectByName(n), shell = get('flatBody'), gate = get('flatDoor'), rolls = wheels.map((w, i) => get('flatWheel' + i)), crowd = folk.map(f => f.clone()); shell.add(...crowd); let at = 0, roll = 0;
       o.traverse(m => { const n = m.material?.name; if (/^lamp(Left|Right|Head|Tail|Brake|Reverse)$/.test(n)) m.material = own[n] ??= m.material.clone(); }); const lit = (n, hex, v) => { own[n].emissive.set(hex); own[n].emissiveIntensity = v; };
-      return { root: o, body: shell, sync(b, f, dt, time) { // f = flags from room.js
+      return { root: o, body: shell, dress: dresser(o, shell), sync(b, f, dt, time) { // f = flags from room.js
         o.position.set(b.x, b.y, b.z); o.rotation.set(-b.pitch, b.heading, 0); shell.rotation.z = b.roll; roll += b.v * dt / SPEC.tyre; rolls.forEach((q, i) => { q.rotation.x = roll; if (wheels[i].front) q.rotation.y = b.steer; });
         at += Math.max(-dt * 1.3, Math.min(dt * 1.3, (f & 1) - at)); gate.rotation.y = -1.7 * at * at * (3 - 2 * at); const blink = time % .72 < .38; fill(crowd, b.aboard, b.taken);
         lit('lampLeft', '#ff8a00', f & 8 && blink ? 4 : 0); lit('lampRight', '#ff8a00', f & 16 && blink ? 4 : 0); lit('lampHead', '#fff2d2', f & 4 ? 4.4 : f & 2 ? 2.2 : 0); lit('lampTail', '#ff1a10', f & 6 ? 1.3 : 0); lit('lampBrake', '#ff1a10', f & 32 ? 4 : 0); lit('lampReverse', '#ffffff', f & 256 ? 2.5 : 0);

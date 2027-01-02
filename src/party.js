@@ -17,7 +17,7 @@ const store = (box, k, v) => { try { return v === undefined ? box().getItem(k) :
 export class Party {
   // on: { start(route), sky(sky), tell(text), ride(mine, before), give() the duty as numbers, wheel() it is my bus now, say(from, what, numbers), end() }
   constructor(scene, on) {
-    Object.assign(this, { scene, on, link: null, room: null, peers: new Map(), rigs: [], run: -1, sent: 0, list: [], drawn: [], souls: new Map(), figures: new Map(), aboard: 0, host: null, hosts: new Map(), shared: new Shared(clock()), blocked: 0, convoy: null, pair: null, wish: false, muted: new Set(), walking: false });
+    Object.assign(this, { scene, on, link: null, room: null, peers: new Map(), rigs: [], run: -1, sent: 0, list: [], drawn: [], souls: new Map(), figures: new Map(), aboard: 0, host: null, hosts: new Map(), shared: new Shared(clock()), blocked: 0, convoy: null, pair: null, wish: false, muted: new Set(), walking: false, look: null });
     this.key = store(() => sessionStorage, 'room-key') ?? crypto.randomUUID(); store(() => sessionStorage, 'room-key', this.key);
     $('nick').value = store(() => localStorage, 'nick') ?? ''; const code = new URLSearchParams(location.search).get('room')?.toUpperCase(); if (CODE.test(code)) { $('code').value = code; this.note(`You are invited to room ${code}. Write your name and press Join.`); }
     $('make').onclick = () => this.join([...crypto.getRandomValues(new Uint8Array(6))].map(n => ABC[n % ABC.length]).join(''), true);
@@ -45,6 +45,7 @@ export class Party {
     const c = this.shared.step(traffic, bus, { ...how, mates, walkers: feet, gone: !!this.aboard || passable(this.blocked), eye: this.host ?? bus }, you, alive, now); if (c && this.peers.size) this.link.send({ t: 'cars', run: this.run, c });
     if (this.convoy) this.pair = this.convoy.step(dt, this.drivers(bus), this.aboard || you, this.map.length - 60);
   }
+  dress(look) { this.look = look; if (this.link) { this.link.hello.look = look; this.link.send({ t: 'look', look }); } }
   ask(bus, seat) { this.link.send({ t: 'ride', bus, seat }); }
   say(k, ...v) { this.link?.send({ t: 'say', k, v }); }
   out() { if (this.aboard) { this.aboard = 0; this.host = null; if (this.ride) this.ask(0, -1); } }
@@ -53,7 +54,7 @@ export class Party {
   join(code, make) {
     const name = $('nick').value.trim(); if (!name) { this.note('Write your name first, so friends know your bus.'); return $('nick').focus(); } store(() => localStorage, 'nick', name);
     this.note('Connecting…'); $('make').disabled = $('join').disabled = true; this.run = -1;
-    this.link = new Link(location.origin.replace(/^http/, 'ws'), code, { name, key: this.key, make }, { room: m => this.update(m), at: m => this.hear(m), me: m => this.meet(m), say: m => this.on.say(m.from, m.k, m.v), chat: m => this.on.chat(m), voice: b => this.on.voice(b), noted: m => this.on.tell(`Thank you. ${this.name(m.id)} is reported and muted`), cars: m => { if (this.room && m.run === this.run) this.shared.hear(m.id, m.c, this.room.players.map(p => p.id), clock()); }, deny: m => this.on.tell({ shut: 'This driver is not taking riders', seat: 'Someone has that seat', crew: 'This bus already has a conductor' }[m.why] ?? 'You cannot get in this bus now'), lost: () => { this.note('Connection lost. Trying again…'); this.on.tell('Connection lost. Trying again…'); }, end: why => this.end(why) });
+    this.link = new Link(location.origin.replace(/^http/, 'ws'), code, { name, key: this.key, make, look: this.look }, { room: m => this.update(m), at: m => this.hear(m), me: m => this.meet(m), say: m => this.on.say(m.from, m.k, m.v), chat: m => this.on.chat(m), voice: b => this.on.voice(b), noted: m => this.on.tell(`Thank you. ${this.name(m.id)} is reported and muted`), cars: m => { if (this.room && m.run === this.run) this.shared.hear(m.id, m.c, this.room.players.map(p => p.id), clock()); }, deny: m => this.on.tell({ shut: 'This driver is not taking riders', seat: 'Someone has that seat', crew: 'This bus already has a conductor' }[m.why] ?? 'You cannot get in this bus now'), lost: () => { this.note('Connection lost. Trying again…'); this.on.tell('Connection lost. Trying again…'); }, end: why => this.end(why) });
   }
   update(m) {
     const before = this.room, names = new Map(before?.players.map(p => [p.id, p.name])); this.room = m; if (before) for (const p of m.players) if (!names.has(p.id)) this.on.tell(`${p.name} joined`); for (const [id, name] of names) if (!m.players.some(p => p.id === id)) { this.on.tell(`${name} left`); this.forget(id); }
@@ -112,7 +113,7 @@ export class Party {
     }
     if (this.aboard && !this.peers.has(this.aboard)) this.host = null;
     this.hosts.set(this.host ? this.aboard : you, model.body); this.list.sort((a, b) => a.far - b.far); this.drawn.sort((a, b) => a.far - b.far); let n = 0;
-    for (const c of this.drawn) if (n < max && c.far < 160) { const r = this.rigs[n] ??= model.friend(); if (!r.root.parent) this.scene.add(r.root); r.root.visible = c.near = true; r.sync(c.o, c.o.flags ?? 0, dt, clockNow); this.hosts.set(c.id, r.body); n++; } for (; n < this.rigs.length; n++) this.rigs[n].root.visible = false;
+    for (const c of this.drawn) if (n < max && c.far < 160) { const r = this.rigs[n] ??= model.friend(); if (!r.root.parent) this.scene.add(r.root); r.root.visible = c.near = true; r.dress(this.room.players.find(p => p.id === c.id)?.look); r.sync(c.o, c.o.flags ?? 0, dt, clockNow); this.hosts.set(c.id, r.body); n++; } for (; n < this.rigs.length; n++) this.rigs[n].root.visible = false;
     for (const p of this.room.players) if (p.id !== you) this.person(p.id, now, dt, eye);
   }
   // One friend: at the wheel, somewhere in a bus, or on the road

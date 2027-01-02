@@ -2,7 +2,7 @@
 // Messages are JSON. In: hi, at (bus), me (person), cars (traffic), ride, swap (the wheel), open, off, say, chat, ear (voice on or off), report, go, sky, kick. Out: room, at, me, cars, say, chat, noted, deny, no.
 // Binary messages are voice: 60 ms of sound, passed on to those within earshot and never stored.
 import { DurableObject } from 'cloudflare:workers';
-import { CODE, MAX, PACKET, PHRASES, SAY, cleanCars, cleanName, cleanRide, cleanRoute, cleanSky, cleanState, cleanText } from './rules.js';
+import { CODE, MAX, PACKET, PHRASES, SAY, cleanCars, cleanLook, cleanName, cleanRide, cleanRoute, cleanSky, cleanState, cleanText } from './rules.js';
 
 const KEEP = 60e3, SILENT = 150e3, RATE = 40, EAR = 75, OUT = 512; // ms a lost player's place is kept, ms before a silent line is cut, messages a second, metres a voice is passed on, the flag for a driver out of the seat
 
@@ -40,7 +40,7 @@ export class Room extends DurableObject {
   async wake() { if (await this.ctx.storage.getAlarm() === null) await this.ctx.storage.setAlarm(Date.now() + KEEP); }
   get leader() { return this.room.players.find(p => !p.left)?.id ?? 0; } // the one who has been here longest
   async save() {
-    await this.ctx.storage.put('room', this.room); const { route, sky, run, players } = this.room, m = { t: 'room', route, sky, run, leader: this.leader, players: players.map(({ id, name, left, ride, shut }) => ({ id, name, lost: !!left, ride: ride ?? null, shut: !!shut })) };
+    await this.ctx.storage.put('room', this.room); const { route, sky, run, players } = this.room, m = { t: 'room', route, sky, run, leader: this.leader, players: players.map(({ id, name, left, ride, shut, look }) => ({ id, name, look, lost: !!left, ride: ride ?? null, shut: !!shut })) };
     for (const ws of this.ctx.getWebSockets()) { const { id } = ws.deserializeAttachment(); if (id) this.send(ws, { ...m, you: id }); }
   }
   async webSocketMessage(ws, text) {
@@ -60,6 +60,7 @@ export class Room extends DurableObject {
       if (m.bus && m.seat >= 0 && all.some(p => p !== me && p.ride?.bus === m.bus && p.ride.seat === m.seat)) return this.send(ws, { t: 'deny', why: m.seat ? 'seat' : 'crew' });
       if (m.bus) for (const p of all) if (p.ride?.bus === id) p.ride = null; me.ride = m.bus ? { bus: m.bus, seat: m.seat } : null; return this.save();
     }
+    if (m.t === 'look') { me.look = cleanLook(m.look); return this.save(); }
     if (m.t === 'open') { me.shut = !m.yes; return this.save(); }
     if (m.t === 'off') { const p = this.room.players.find(q => q.id === m.id && q.ride?.bus === id); if (p) { p.ride = null; return this.save(); } return; }
     if (m.t === 'say' && SAY.includes(m.k)) { // between a driver and the people in that bus
@@ -85,11 +86,11 @@ export class Room extends DurableObject {
     if (m.make && this.room) { if (!this.room.players.some(p => p.key === key)) return this.refuse(ws, 'taken'); } else if (m.make) this.room = { route: null, sky: { time: 0, rain: false }, run: 0, next: 1, players: [], out: [] };
     if (!this.room) return this.refuse(ws, 'none'); if (this.room.out.includes(key)) return this.refuse(ws, 'removed');
     let p = this.room.players.find(q => q.key === key);
-    if (p) { const old = this.sock(p.id); if (old && old !== ws) { old.serializeAttachment({ id: 0, at: 0 }); old.close(4001, 'moved'); } delete p.left; p.name = name; }
+    if (p) { const old = this.sock(p.id); if (old && old !== ws) { old.serializeAttachment({ id: 0, at: 0 }); old.close(4001, 'moved'); } delete p.left; p.name = name; p.look = cleanLook(m.look); }
     else {
       // A place kept for someone who lost their connection is given up first when the room is full
       if (this.room.players.length >= MAX) { const lost = this.room.players.find(q => q.left); if (!lost) return this.refuse(ws, 'full'); this.drop(lost.id); }
-      p = { id: this.room.next++, key, name }; this.room.players.push(p);
+      p = { id: this.room.next++, key, name, look: cleanLook(m.look) }; this.room.players.push(p);
     }
     ws.serializeAttachment({ id: p.id, at: Date.now(), ear: !!m.ear }); await this.save(); for (const [k, at] of this.last) if (+k.slice(2) !== p.id) this.send(ws, at);
   }

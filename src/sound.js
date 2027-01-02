@@ -29,6 +29,7 @@ function crowd(ctx) {
   }
   for (let i = 0; i < 2000; i++) { const k = i / 2000; d[i] = d[i] * k + d[n - 2000 + i] * (1 - k); } const m = n - 2000, out = ctx.createBuffer(1, m, sr), o = out.getChannelData(0); for (let i = 0; i < m; i++) peak = Math.max(peak, Math.abs(d[i])); for (let i = 0; i < m; i++) o[i] = d[i] * .8 / peak; return out;
 }
+const HORNS = [[[349, 440, 351.5], [1]], [[196, 247, 197.5], [1]], [[523, 659, 526], [1, 1.25, 1.5, 1.25, 1.5, 1.5, 1.25, 1]]]; // three reeds, and a tune as steps of pitch
 export class Sound {
   constructor(ctx = new AudioContext()) {
     this.ctx = ctx; this.noise = noiseBuffer(ctx);
@@ -42,7 +43,7 @@ export class Sound {
     this.chat = loop(crowd(ctx), this.filter('lowpass', 2100)); this.water = loop(this.noise, this.filter('bandpass', 1100, .4)); this.birdAt = 0;
     this.turbo = ctx.createOscillator(); this.turbo.type = 'sine'; this.turboGain = ctx.createGain(); this.turboGain.gain.value = 0; this.turbo.connect(this.turboGain).connect(this.cabin); this.turbo.start();
     // Twin-tone horn
-    this.hornGain = ctx.createGain(); this.hornGain.gain.value = 0; const body = this.filter('bandpass', 1100, .6); for (const [f, t] of [[349, 'sawtooth'], [440, 'sawtooth'], [351.5, 'square']]) { const o = ctx.createOscillator(); o.type = t; o.frequency.value = f; o.connect(body); o.start(); } body.connect(this.hornGain).connect(this.cabin);
+    this.hornGain = ctx.createGain(); this.hornGain.gain.value = 0; const body = this.filter('bandpass', 1100, .6); this.reeds = []; for (const [f, t] of [[349, 'sawtooth'], [440, 'sawtooth'], [351.5, 'square']]) { const o = ctx.createOscillator(); o.type = t; o.frequency.value = f; o.connect(body); o.start(); this.reeds.push(o); } this.horn = 0; body.connect(this.hornGain).connect(this.cabin);
     this.last = {};
   }
   filter(type, f, q = .7) { const n = this.ctx.createBiquadFilter(); n.type = type; n.frequency.value = f; n.Q.value = q; return n; }
@@ -81,6 +82,7 @@ export class Sound {
     set(this.road.g.gain, clamp(v / 22) * .4); set(this.wind.g.gain, clamp(v / 22) ** 2 * .1); set(this.scrape.g.gain, b.scrape && v > .5 ? .35 : 0, .03);
     set(this.rain.g.gain, c.rain ? c.inside ? .3 : .16 : 0, .4); const q = c.near, by = q ? clamp(1 - (q.far - 3) / 24) ** 2 * clamp(Math.abs(q.c.v * q.c.dir - b.v) / 12) : 0; set(this.pass.g.gain, by * (q?.c.len > 7 ? .9 : .5), .08); set(this.pass.s.playbackRate, q?.c.len > 7 ? .6 : 1, .1);
     set(this.chat.g.gain, Math.max(c.inside ? clamp((c.people ?? 0) / 30) * .2 : 0, (c.stand ?? 0) * .22), .6); set(this.water.g.gain, clamp(1 - (c.fall ?? 1e9) / 70) ** 2 * .45, .3); if (!c.rain && !c.dark && t > this.birdAt) { if (this.birdAt && v < 14) this.bird(); this.birdAt = t + 2 + Math.random() * 9; }
+    if (c.horn) { if (!L.horn) this.hornAt = t; const [f, tune] = HORNS[this.horn] ?? HORNS[0], k = tune[Math.floor((t - this.hornAt) / .17) % tune.length]; this.reeds.forEach((o, i) => set(o.frequency, f[i] * k, .008)); } L.horn = c.horn;
     set(this.hornGain.gain, c.horn ? .5 : 0, .018); set(this.cabin.frequency, c.inside ? 2600 : 15000, .1);
     if (L.brake > .25 && c.brake < .05) this.burst('highpass', 2600, .5, .16, .45, .01); if (c.brake > .05) L.brake = Math.max(L.brake ?? 0, c.brake); else L.brake = 0;
     if (L.parked !== undefined) {
