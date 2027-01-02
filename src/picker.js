@@ -15,7 +15,7 @@ export function picker(root) {
     g.append(near); if (!r.quick) g.append(pin); map.append(g); // the quick route lies on the long one, so one pin serves both
     const head = el('button', { type: 'button', className: 'choice' }, r.name, el('small', { textContent: `${r.ends[0][0]} – ${r.ends[1][0]} · ${r.km} km` })), go = el('div', { className: 'go', hidden: true });
     head.onclick = () => choose(chosen === r.id ? null : r.id);
-    go.append(el('p', { textContent: r.note }), ...['up', 'down'].map((d, k) => { const b = el('button', { type: 'button', disabled: true }, `${r.ends[k][0]} to ${r.ends[1 - k][0]}`, el('small', { textContent: r.go[k] })); b.dataset.map = r.id; b.dataset.dir = d; return b; }));
+    go.append(el('p', { textContent: r.note }), ...['up', 'down'].map((d, k) => { const b = el('button', { type: 'button' }, `${r.ends[k][0]} to ${r.ends[1 - k][0]}`, el('small', { textContent: r.go[k] })); b.dataset.map = r.id; b.dataset.dir = d; return b; }));
     list.append(el('section', {}, head, go)); const px = mid.map(p => p[0]), py = mid.map(p => p[1]), w = Math.max(Math.max(...px) - Math.min(...px), 1.2) * 1.75; return { r, g, head, go, view: [(Math.max(...px) + Math.min(...px)) / 2 - w / 2, (Math.max(...py) + Math.min(...py)) / 2 - w * .415, w, w * .83] };
   });
   // Labels and pins keep their size on screen while the map zooms under them.

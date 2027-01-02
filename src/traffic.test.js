@@ -9,7 +9,7 @@ import { Traffic } from './traffic.js';
 const load = (name, rev) => { const b = readFileSync(`public/map/${name}.dat`); return new RouteMap(JSON.parse(readFileSync(`public/map/${name}.json`, 'utf8')), new Int16Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)), rev); };
 const seeded = s => () => (s = s * 16807 % 2147483647) / 2147483647;
 const only = process.env.ROUTE;
-for (const [name, limit] of [['wai-panchgani', 3600], ['missing-link', 2700], ['khopoli-lonavala', 6000]]) for (const rev of [false, true]) if (!only || only === name + rev) test(`auto driver shares ${name} ${rev ? 'down' : 'up'} with traffic`, { concurrency: true }, () => {
+for (const [name, limit] of [['wai-panchgani', 3600], ['missing-link', 2700], ['khopoli-lonavala', 6000], ['malshej-ghat', 5400]]) for (const rev of [false, true]) if (!only || only === name + rev) test(`auto driver shares ${name} ${rev ? 'down' : 'up'} with traffic`, { concurrency: true }, () => {
   const m = load(name, rev), b = new Bus(m), d = new Duty(m, () => .5), t = new Traffic(m, d.stops, seeded(+process.env.SEED || 7)), ctl = { door: false }, hits = [], met = new Set(), passed = new Set(), dt = 1 / 30; b.parked = false; let still = 0, worst = 0, where = 0, jam = 0;
   while (!d.done && d.time < limit && still < 60) {
     const road = t.help(b, dt, d.gap(b)), input = d.auto(b, ctl, road); b.step(dt / 2, input); b.step(dt / 2, input); t.update(dt, b, { horn: road.horn, merging: m.yard(b.s) > 0 && b.v > .5 }); d.update(dt, b, ctl.door);

@@ -1,5 +1,5 @@
 // Builds public/map/<route>.{json,dat} and <route>-cover.dat from OpenStreetMap, Copernicus GLO-30 and ESA WorldCover.
-// node tools/build-map.mjs [wai-panchgani | khopoli-lonavala | missing-link | tamhini-ghat]
+// node tools/build-map.mjs [wai-panchgani | khopoli-lonavala | missing-link | tamhini-ghat | malshej-ghat]
 // Raw downloads are kept in tools/cache; delete that folder to refresh them.
 import { mkdirSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
@@ -15,6 +15,9 @@ const ROUTES = {
   // Foot of the ghat to the plateau. Adharwadi and the clock tower are where OpenStreetMap has them; the ghat-top stop is where the long climb ends, so it is approximate.
   'tamhini-ghat': { start: [73.3651015, 18.3976159], end: [73.409013, 18.464889], names: [['Vile', 'विळे'], ['Dongarwadi', 'डोंगरवाडी']], tile: 'N18', worldcover: 'N18E072', grade: .09, tags: true, levels: {}, titles: {},
     extra: { stands: true, kmh: [28, 32], stops: [[0, 'Vile ST Stand', 'विळे'], [[73.375146, 18.397711], 'Clock Tower', 'घड्याळ मनोरा'], [[73.398936, 18.399773], 'Ghat Top', 'ताम्हिणी घाट'], [[73.402268, 18.43418], 'Adharwadi', 'आधारवाडी'], [1, 'Dongarwadi ST Stand', 'डोंगरवाडी']] } },
+  // NH61 from the Konkan side through the real tunnel to the plateau. Thitbi and Davkharwadi stops are where the road passes nearest to those villages. 'mist' is the cliff stretch where the cloud sits.
+  'malshej-ghat': { start: [73.690544, 19.336934], end: [73.820577, 19.300338], names: [['Moroshi', 'मोरोशी'], ['Madh', 'मढ']], tile: 'N19', worldcover: 'N18E072', grade: .08, tags: true, twoWay: true, bend: 17, levels: {}, titles: { 671496110: ['Malshej Tunnel', 'माळशेज बोगदा'] }, mist: [[73.770539, 19.348752], [73.803296, 19.333967]],
+    extra: { stands: true, kmh: [31, 35], stops: [[0, 'Moroshi ST Stand', 'मोरोशी'], [[73.770539, 19.348752], 'Thitbi Phata', 'थितबी फाटा'], [[73.791566, 19.337583], 'Malshej Ghat', 'माळशेज घाट'], [[73.803296, 19.333967], 'Davkharwadi', 'दवखरवाडी'], [1, 'Madh ST Stand', 'मढ']] } },
   // The Pune-bound carriageway, traced way by way. 'levels' are road heights at the tunnel mouths, read from the ground there: satellites cannot see a road inside a hill.
   'missing-link': { start: [73.3104, 18.79], ways: [1558215834, 847213091, 847213094, 847213096, 847213097, 847213100], before: 1790, after: 700, names: [['Khopoli', 'खोपोली'], ['Lonavala', 'लोणावळा']], tile: 'N18', worldcover: 'N18E072', grade: .05,
     levels: LINK, titles: TITLES,
@@ -68,9 +71,9 @@ if (ROUTE.tags) for (let k = 0; k < 600; k++) { // soften first, then refit what
   if (!sharp.size) break; pts = pts.map((p, i) => sharp.has(i) ? [0, 1].map(a => (pts[i - 1][a] + 2 * p[a] + pts[i + 1][a]) / 4) : p);
 }
 const fixed = []; if (ROUTE.tags) for (let k = 0; k < 12; k++) {
-  let c0 = 0, worst = 12.5; for (let i = 4; i < n - 4; i++) { const r = radius(pts, i); if (r < worst && !fixed.some(f => Math.abs(f - i) < 60)) { worst = r; c0 = i; } } if (!c0) break; fixed.push(c0); let best = null;
+  let c0 = 0, worst = ROUTE.bend ?? 12.5; for (let i = 4; i < n - 4; i++) { const r = radius(pts, i); if (r < worst && !fixed.some(f => Math.abs(f - i) < 60)) { worst = r; c0 = i; } } if (!c0) break; fixed.push(c0); let best = null;
   for (let t = 5; t < 70 && !best; t++) for (const c of [c0, c0 + 1, c0 - 1, c0 + 2, c0 - 2]) { if (best) break; const A = pts[c - t], B = pts[c + t]; if (!pts[c - t - 3] || !pts[c + t + 3]) break; const dir = (p, q) => { const l = dist(p, q); return [(q[0] - p[0]) / l, (q[1] - p[1]) / l]; }, u = dir(pts[c - t - 2], A), v = dir(B, pts[c + t + 2]);
-    for (const [m, m2] of [.8, 1.1, 1.5, 2, 2.5, 3].flatMap((a, _, all) => all.map(b => [a, b]))) { const L = dist(A, B) * m, M = dist(A, B) * m2, q = pts.map(p => p); for (let i = 1; i < 2 * t; i++) { const x = i / (2 * t), h1 = 2 * x ** 3 - 3 * x * x + 1, h2 = x ** 3 - 2 * x * x + x, h3 = 3 * x * x - 2 * x ** 3, h4 = x ** 3 - x * x; q[c - t + i] = [0, 1].map(a => h1 * A[a] + h2 * L * u[a] + h3 * B[a] + h4 * M * v[a]); } let low = 1e9; for (let i = c - t - 1; i <= c + t + 1; i++) low = Math.min(low, radius(q, i)); if (low > 12.5) { best = q; break; } } }
+    for (const [m, m2] of [.8, 1.1, 1.5, 2, 2.5, 3].flatMap((a, _, all) => all.map(b => [a, b]))) { const L = dist(A, B) * m, M = dist(A, B) * m2, q = pts.map(p => p); for (let i = 1; i < 2 * t; i++) { const x = i / (2 * t), h1 = 2 * x ** 3 - 3 * x * x + 1, h2 = x ** 3 - 2 * x * x + x, h3 = 3 * x * x - 2 * x ** 3, h4 = x ** 3 - x * x; q[c - t + i] = [0, 1].map(a => h1 * A[a] + h2 * L * u[a] + h3 * B[a] + h4 * M * v[a]); } let low = 1e9; for (let i = c - t - 1; i <= c + t + 1; i++) low = Math.min(low, radius(q, i)); if (low > (ROUTE.bend ?? 12.5)) { best = q; break; } } }
   if (!best) { console.log('corner left as it is at', c0 * STEP, worst); continue; } console.log('corner eased at', c0 * STEP, worst.toFixed(1)); pts = best;
 }
 const zones = []; if (ROUTE.tags) {
@@ -83,7 +86,7 @@ const zones = []; if (ROUTE.tags) {
   let j = 0; const mine = pts.map(p => { let best = [1e9, j]; for (let k = j, far = 0; k < tag.length && far < 320; k++) { const a = full[k], b = full[k + 1], l = dist(a, b) || 1, t = Math.min(1, Math.max(0, ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / l / l)), d = Math.hypot(p[0] - a[0] - (b[0] - a[0]) * t, p[1] - a[1] - (b[1] - a[1]) * t); if (d < best[0]) best = [d, k]; if (k > j) far += l; } j = best[1]; return tag[j]; });
   const run = (of, put) => { let a = 0; for (let i = 1; i <= mine.length; i++) if (i === mine.length || of(mine[i]) !== of(mine[a])) { put(mine[a], a, Math.min(n, i)); a = i; } };
   run(e => e?.tags.tunnel ? 't' + e.id : e?.tags.bridge ? 'b' + e.id : e?.id === 847213100 ? 'x' : '', (e, a, b) => spans.push({ k: e?.tags.tunnel ? 2 : e?.tags.bridge ? 1 : 0, id: e?.id, a, b, cable: e?.tags['bridge:structure'] === 'cable-stayed' || undefined }));
-  const wide = e => e?.tags.highway === 'motorway' ? 2 : /^trunk$/.test(e?.tags.highway ?? '') ? 1 : 0; run(wide, (e, a, b) => zones.push({ a, b, k: wide(e) }));
+  const wide = e => e?.tags.highway === 'motorway' ? 2 : /^trunk$/.test(e?.tags.highway ?? '') ? 1 : 0; if (!ROUTE.twoWay) run(wide, (e, a, b) => zones.push({ a, b, k: wide(e) }));
 }
 const xs = pts.map(p => p[0]), zs = pts.map(p => p[1]);
 const x0 = Math.min(...xs) - MARGIN, z0 = Math.min(...zs) - MARGIN;
@@ -166,7 +169,7 @@ const heights = new Int16Array(nx * nz);
 for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) heights[j * nx + i] = Math.round(demAt(x0 + i * CELL, z0 + j * CELL) * 10);
 const places = ROUTE.names.map(([name, mr], i) => ({ name, mr, s: i * n * STEP }));
 const real = spans.filter(q => q.k && ROUTE.titles[q.id]).map(q => ({ k: q.k, a: q.a, b: q.b, cable: q.cable, name: ROUTE.titles[q.id][0], mr: ROUTE.titles[q.id][1] }));
-const extra = ROUTE.extra ? { ...ROUTE.extra, ...zones.length && { zones }, stops: Array.isArray(ROUTE.extra.stops) ? ROUTE.extra.stops.map(([w, name, mr]) => ({ name, mr, at: Array.isArray(w) ? index(toLocal(...w)) * STEP : w * n * STEP })) : places.map(p => ({ name: p.name, mr: p.mr, at: p.s })), spans: spans.filter(q => q.k).map(q => real.find(r => r.a === q.a) ?? { k: q.k, a: q.a, b: q.b }) } : {};
+const extra = ROUTE.extra ? { ...ROUTE.extra, ...ROUTE.mist && { mist: ROUTE.mist.map(p => index(toLocal(...p)) * STEP) }, ...zones.length && { zones }, stops: Array.isArray(ROUTE.extra.stops) ? ROUTE.extra.stops.map(([w, name, mr]) => ({ name, mr, at: Array.isArray(w) ? index(toLocal(...w)) * STEP : w * n * STEP })) : places.map(p => ({ name: p.name, mr: p.mr, at: p.s })), spans: spans.filter(q => q.k).map(q => real.find(r => r.a === q.a) ?? { k: q.k, a: q.a, b: q.b }) } : {};
 writeFileSync(new URL(NAME + '.dat', out), heights);
 writeFileSync(new URL(NAME + '.json', out), JSON.stringify({
   attribution: 'Map data © OpenStreetMap contributors (ODbL). Terrain produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA; all rights reserved. Land cover: © ESA WorldCover project 2021, contains modified Copernicus Sentinel data.',

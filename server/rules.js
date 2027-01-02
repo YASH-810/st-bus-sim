@@ -1,6 +1,6 @@
 // What a room accepts from a player. Shared with the game and the tests. Everything from the network goes through here.
 export const MAX = 8, ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ', CODE = /^[A-HJ-NP-Z]{6}$/; // no I or O: they look like 1 and 0
-export const KM = { 'wai-panchgani': 12.9, 'khopoli-lonavala': 48.4, 'missing-link': 17.9, 'tamhini-ghat': 19.1 }, MAPS = Object.keys(KM);
+export const KM = { 'wai-panchgani': 12.9, 'khopoli-lonavala': 48.4, 'missing-link': 17.9, 'tamhini-ghat': 19.1, 'malshej-ghat': 26.2 }, MAPS = Object.keys(KM);
 export function rng(seed) { return () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 export const today = (t = Date.now()) => new Date(t + 19800e3).toISOString().slice(0, 10); // the day in India
 // The duty of the day: the same road, sky and traffic for everyone

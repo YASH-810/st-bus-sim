@@ -52,18 +52,20 @@ const WET = { haze: ['#a9b2b5', '#8a7f80', '#0d131c'], top: ['#7f8c94', '#525769
 let level = 0, rain = false;
 const pmrem = new THREE.PMREMGenerator(renderer); let time = 0, env = null;
 function setTime(i) {
-  time = i; const t = { ...TIMES[i], ...level >= 3 && LOOK[i] }; if (rain) Object.assign(t, { haze: WET.haze[i], top: WET.top[i], fog: WET.fog, power: t.power * (i === 2 ? .6 : .3), hemi: t.hemi * 1.25 }); sunAt = t.at; scene.background.set(t.haze); scene.fog.color.set(t.haze); scene.fog.far = t.fog; sky.material.uniforms.a.value.set(t.haze); sky.material.uniforms.b.value.set(t.top);
+  time = i; if (!model) return; const t = { ...TIMES[i], ...level >= 3 && LOOK[i] }; if (rain) Object.assign(t, { haze: WET.haze[i], top: WET.top[i], fog: WET.fog, power: t.power * (i === 2 ? .6 : .3), hemi: t.hemi * 1.25 }); sunAt = t.at; scene.background.set(t.haze); scene.fog.color.set(t.haze); scene.fog.far = t.fog; sky.material.uniforms.a.value.set(t.haze); sky.material.uniforms.b.value.set(t.top);
   sun.color.set(t.sun); sun.intensity = t.power; hemi.intensity = t.hemi;
   const s = new THREE.Scene(), dome = new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), new THREE.MeshBasicMaterial({ side: THREE.BackSide, vertexColors: true })), p = dome.geometry.attributes.position, c = new Float32Array(p.count * 3), q = new THREE.Color();
   for (let k = 0; k < p.count; k++) { const h = p.getY(k) / 50; (h < 0 ? q.set('#6f6a48').multiplyScalar(Math.max(.03, t.hemi / 2)) : q.set(t.haze).lerp(new THREE.Color(t.top), Math.min(1, h * 1.6))).toArray(c, k * 3); }
-  dome.geometry.setAttribute('color', new THREE.BufferAttribute(c, 3)); s.add(dome); env?.dispose(); env = pmrem.fromScene(s, 0, .1, 100); scene.environment = env.texture; scene.environmentIntensity = t.env ?? .75; base0 = { sun: sun.intensity, hemi: hemi.intensity, env: scene.environmentIntensity, far: t.fog, haze: new THREE.Color(t.haze) }; mooded = -1; dome.geometry.dispose(); dome.material.dispose();
+  dome.geometry.setAttribute('color', new THREE.BufferAttribute(c, 3)); s.add(dome); env?.dispose(); env = pmrem.fromScene(s, 0, .1, 100); scene.environment = env.texture; scene.environmentIntensity = t.env ?? .75; base0 = { sun: sun.intensity, hemi: hemi.intensity, env: scene.environmentIntensity, far: t.fog, haze: new THREE.Color(t.haze), top: new THREE.Color(t.top) }; mooded = -1; dome.geometry.dispose(); dome.material.dispose();
 }
 let sunAt = TIMES[0].at, base0, mooded = -1;
 // Inside a tunnel the daylight fades out and the lamps take over.
-const GLOOM = new THREE.Color('#3b342a'), LAMP = new THREE.Color('#ffdfae');
-function mood(k) {
-  if (Math.abs(k - mooded) < .004) return; mooded = k; const mix = THREE.MathUtils.lerp; sun.intensity = base0.sun * (1 - k); hemi.intensity = mix(base0.hemi, level >= 3 ? 1.1 : 1.5, k); scene.environmentIntensity = mix(base0.env, .3, k); hemi.color.set('#dcebf5').lerp(LAMP, k);
-  scene.fog.color.copy(base0.haze).lerp(GLOOM, k); scene.fog.far = mix(base0.far, 700, k); scene.background.copy(scene.fog.color);
+const GLOOM = new THREE.Color('#3b342a'), LAMP = new THREE.Color('#ffdfae'), TINT = new THREE.Color();
+// m: cloud lying on a ghat road, 0 to 1
+let misted = 0, cloud = null; const MIST = ['#cfd6d8', '#a9908a', '#141b25'];
+function mood(k, m = 0) {
+  if (Math.abs(k - mooded) < .004 && Math.abs(m - misted) < .004) return; mooded = k; misted = m; const mix = THREE.MathUtils.lerp; sun.intensity = base0.sun * (1 - k); hemi.intensity = mix(base0.hemi, level >= 3 ? 1.1 : 1.5, k); scene.environmentIntensity = mix(base0.env, .3, k); hemi.color.set('#dcebf5').lerp(LAMP, k);
+  scene.fog.color.copy(base0.haze).lerp(TINT.set(MIST[time]), m).lerp(GLOOM, k); scene.fog.near = mix(250, 6, m); scene.fog.far = mix(mix(base0.far, 170, m), 700, k); sky.material.uniforms.a.value.copy(base0.haze).lerp(TINT, m); sky.material.uniforms.b.value.copy(base0.top).lerp(TINT, m); scene.background.copy(scene.fog.color);
 }
 const ctl = { door: false, lights: 0, signal: 0, wipers: false }; let sound = null, muted = false, turned = false, clock = 0;
 const career = new Career(), trip = { run: null, ghost: null, day: null, hot: false, last: -1 }; let ghostRig = null, photo = null, shot = null; // this drive's recording, the best run to race, the daily duty, hot brakes
@@ -132,15 +134,15 @@ async function load(name) { // a route is fetched the first time it is chosen
 function start(dir, slot = 0, near = 0, day = null) {
   const rand = day ? rng(day.seed) : Math.random, best = career.c.best[`${route}-${dir}`]; Object.assign(trip, { dir, day, hot: false, last: -1, run: party.live ? null : new Ghost(), ghost: !party.live && best ? new Ghost(best.track) : null }); career.fresh = [];
   world?.dispose(); const { json, heights } = data[route]; $('credit').textContent = json.attribution;
-  map = new RouteMap(json, heights, dir === 'down'); world = new World(scene, map); duty = new Duty(map, rand, fest(day?.day)?.crowd); duty.stops[0].s += slot * 13; // in a room the buses stand one behind the other
-  traffic = new Traffic(map, duty.stops, rand, low ? 8 : 12); world.addStops(duty.stops); stands?.close(); stands = new Stands(world.stops); falls = new Falls(world); if (party.live) traffic.all = []; traffic.keep = party.convoy ? 4 : 0; parkBuses(); world.setLevel(level); fx.cut = true; $('result').hidden = true;
+  map = new RouteMap(json, heights, dir === 'down'); cloud = json.mist ? json.mist.map(s => dir === 'down' ? map.length - s : s).sort((a, b) => a - b) : null; world = new World(scene, map); duty = new Duty(map, rand, fest(day?.day)?.crowd); duty.stops[0].s += slot * 13; // in a room the buses stand one behind the other
+  traffic = new Traffic(map, duty.stops, rand, low ? 8 : 12); world.addStops(duty.stops); stands?.close(); stands = new Stands(world.stops); falls = new Falls(world); if (party.live) traffic.all = []; traffic.keep = party.convoy ? 4 : 0; parkBuses(); world.setLevel(level); fx.cut = true; $('result').hidden = true; $('menu').classList.remove('fresh');
   foot = null; crew.clear(); party.news = null; const k = duty.stops.findLastIndex((q, i) => q.s < near && i < duty.stops.length - 1); bus = new Bus(map, k > 0 ? duty.stops[k].s - 6.2 : 15 + slot * 13); if (k > 0) duty.join(k); bus.spec = career.c.look.bus ? OLD : SPEC; bus.parked = false; model.setBoard(map.places[0].mr, map.places.at(-1).mr); Object.assign(ctl, { door: false, signal: 0, wipers: false });
   auto = false; arrived = 0; Object.assign(input, { throttle: 0, brake: 0, steer: 0 }); world.update(bus.x, bus.z, 1500); snap = true;
 }
 // Friends' room: the leader's choice of road and sky starts the same drive for everyone
 const party = new Party(scene, { tell: t => say(t, 3), ride: rode, chat: m => chat.add(m), voice: b => voice.hear(b), wheel: takeWheel, give: () => duty.give(), say: said, sky: q => { if (q.time !== time || q.rain !== rain) { rain = q.rain; setTime(q.time); } },
   end: () => { if (traffic) { traffic.friends = []; traffic.keep = 0; } if (duty) duty.hold = ''; if (foot?.inside) foot = null; crew.clear(); chat.clear(); voice.stop(); voiceKey(); },
-  start: async r => { const mine = party.run; party.note('Loading the road…'); try { await Promise.all([ready, load(r.map), new Promise(ok => setTimeout(ok, 300))]); if (!party.live || party.run !== mine) return; route = r.map; map = new RouteMap(data[route].json, data[route].heights, r.dir === 'down'); party.begin(map); start(r.dir, party.slot, party.ahead()); online.begin(r.map, r.dir); party.panel(); show(true); } catch (e) { party.note('Could not load the road. Leave the room and join again.'); throw e; } } });
+  start: r => { const mine = party.run; return enter(r.map, r.dir, () => { route = r.map; map = new RouteMap(data[route].json, data[route].heights, r.dir === 'down'); party.begin(map); start(r.dir, party.slot, party.ahead()); online.begin(r.map, r.dir); party.panel(); }, () => party.live && party.run === mine); } });
 const online = new Online(party);
 const chat = new Chat(party, () => !!foot || !bus || Math.abs(bus.v) < .3), voice = new Voice(party, t => { say(t, 4); party.note(t); });
 function voiceKey() { $('voice').textContent = `Voice: ${voice.on ? 'on' : 'off'}`; $('voice').setAttribute('aria-pressed', voice.on); $('voicenote').hidden = !voice.on; }
@@ -152,9 +154,19 @@ async function sideways() { if (!touch.matches) return; try { if (!document.full
 $('turn').onclick = sideways;
 function show(play) { running = play; $('menu').hidden = play; $('hud').hidden = !play; $('resume').hidden = play || !bus || party.live && !party.room.route; keys.clear(); if (!play && party.live && bus) { bus.v = 0; bus.parked = true; party.tell(bus, ctl, { brake: 0, horn: false, aboard: duty.aboard, away: true, out: !!foot }, true); } // the others see a parked bus
   document.activeElement?.blur();
-  if (play && !sound) { sound = new Sound(); sound.horn = career.c.look.horn; } if (!play && photo) shoot(false); if (!play && model) menu(); sound?.ctx[play && !muted ? 'resume' : 'suspend'](); }
+  if (play && !sound) { sound = new Sound(); sound.horn = career.c.look.horn; } if (!play && photo) shoot(false); if (!play) { menu(); page('home'); } sound?.ctx[play && !muted ? 'resume' : 'suspend'](); }
+// Menu pages. Escape or Back goes to the first one
+const PAGES = { home: '', solo: 'Solo: choose a road', multi: 'Multiplayer', settings: 'Settings', help: 'Help and controls' };
+function page(to) {
+  if (to === 'solo' && party.live) { to = 'multi'; party.note('You are in a room. Leave it first to play solo.'); }
+  $('menu').dataset.page = to; $('pagename').textContent = PAGES[to]; $('menu').scrollTop = 0; (to === 'home' ? document.querySelector('#modes button:not([hidden])') : $('top').firstElementChild).focus({ focusVisible: false });
+}
+for (const b of document.querySelectorAll('[data-go]')) b.onclick = () => page(b.dataset.go);
+function hush(yes) { muted = yes; $('soundkey').textContent = `Sound: ${muted ? 'off' : 'on'}`; $('soundkey').setAttribute('aria-pressed', !muted); sound?.ctx[muted || !running ? 'suspend' : 'resume'](); }
+$('soundkey').onclick = () => hush(!muted);
 function press(k, byCrew = false) {
-  if (photo && k !== 'KeyZ' && k !== 'Escape') return; if (k === 'KeyZ' && running || photo) return shoot(!photo);
+  if (k === 'Escape' && !running && $('loading').hidden && $('menu').dataset.page !== 'home') return page('home');
+  if (!bus || !$('loading').hidden) return; if (photo && k !== 'KeyZ' && k !== 'Escape') return; if (k === 'KeyZ' && running || photo) return shoot(!photo);
   if (k === 'Escape' || k === 'KeyM') return show(!running);
   if (!running) return;
   if (crew.busy && /^Digit[123]$/.test(k)) return crew.pick(+k[5] - 1);
@@ -176,7 +188,7 @@ function press(k, byCrew = false) {
   if (k === 'KeyV') { rain = !rain; setTime(time); say(rain ? 'Rain' : 'Clear sky', 1.2); }
   if ((k === 'KeyN' || k === 'KeyV') && party.live) party.link.send({ t: 'sky', sky: { time, rain } });
   if (/^Digit\d$/.test(k)) { chosen = true; setLevel(+k[5]); say(`Graphics level ${level}`, 1.2); }
-  if (k === 'KeyU') { muted = !muted; sound?.ctx[muted ? 'suspend' : 'resume'](); say(muted ? 'Sound off' : 'Sound on', 1.2); }
+  if (k === 'KeyU') { hush(!muted); say(muted ? 'Sound off' : 'Sound on', 1.2); }
   if (k === 'KeyG') { bus.auto = !bus.auto; say(bus.auto ? 'Automatic gears' : 'Manual gears: Q and E'); }
   if (k === 'KeyE' && bus.gear > 0) bus.setGear(bus.gear + 1);
   if (k === 'KeyQ' && bus.gear > 1) bus.setGear(bus.gear - 1);
@@ -192,20 +204,33 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && run
 for (const b of document.querySelectorAll('[data-key]')) b.onclick = () => { press(b.dataset.key); b.blur(); };
 for (const b of document.querySelectorAll('[data-dir]')) b.onclick = async () => {
   if (party.live) { if (!party.lead) return party.note('The room leader chooses the road.'); sideways(); return void party.link.send({ t: 'go', route: { map: b.dataset.map, dir: b.dataset.dir, convoy: party.wish } }); }
-  sideways(); go(b, b.dataset.map, b.dataset.dir);
+  sideways(); go(b.dataset.map, b.dataset.dir);
 };
-async function go(b, to, dir, day) {
-  const note = b.querySelector('small'), was = note.textContent, all = document.querySelectorAll('[data-dir],#daily'); for (const q of all) q.disabled = true;
-  try { if (!data[to]) { note.textContent = 'Loading the road…'; await load(to); } note.textContent = was; route = to; if (day) { rain = day.rain; setTime(day.time); } start(dir, 0, 0, day); online.begin(route, dir, day?.day); show(true); } catch { note.textContent = 'Could not load. Check your connection and try again'; }
-  for (const q of all) q.disabled = false;
+const go = (to, dir, day) => enter(to, dir, () => { route = to; if (day) { rain = day.rain; setTime(day.time); } start(dir, 0, 0, day); online.begin(route, dir, day?.day); });
+// The loading screen. Nothing of the game is fetched or built before a road is chosen; then all of it is, so that the drive itself does not stop to prepare things.
+const TIPS = ['Stop in the yellow bay, then open the door.', 'Going down a ghat, use a low gear and the exhaust brake. The brakes stay cool.', 'Wait for the double bell before you leave a stop.', 'Smooth braking keeps passengers happy and your score high.', 'Press C to change the camera. The cab view has real mirrors.', 'In the rain the road is slippery. Brake early.', 'Low air? Wait for the pressure before you release the brake.'];
+const pause = ms => new Promise(ok => setTimeout(ok, ms)); let entering = 0, warmed = false;
+function stage(text, part) { $('stage').textContent = text; $('way').style.setProperty('--part', part); }
+async function enter(to, dir, begin, wanted = () => true) {
+  const me = ++entering, mine = () => me === entering, r = ROUTES.find(q => q.id === to), k = dir === 'up' ? 0 : 1; let part = .03, failed = false;
+  $('bound').replaceChildren(r.mr, Object.assign(document.createElement('span'), { textContent: r.name })); $('leg').textContent = `${r.ends[k][0]} to ${r.ends[1 - k][0]}, ${r.km} km`; $('tip').textContent = TIPS[Math.random() * TIPS.length | 0]; $('back').hidden = true; if (running) show(false); $('loading').hidden = false; stage(model ? 'Loading the road…' : 'Fetching the bus and the road…', part);
+  const got = p => p.then(() => { if (mine()) stage($('stage').textContent, part += .2); });
+  try {
+    await Promise.all([got(engine()), got(load(to)), pause(300)]); if (!mine() || !wanted()) return;
+    renderer.setAnimationLoop(null); stage('Building the road…', .45); await pause(60); if (!mine() || !wanted()) return; begin(); dress(); stage(warmed ? 'Painting the bus…' : 'Painting the bus… the first time takes longest', .55); await pause(60); await model.warm(renderer, scene, camera);
+    if (!warmed) { warmed = true; await Promise.race([model.warmRest(renderer, scene, camera, q => mine() && !$('loading').hidden && stage('Fixing the mirrors and lamps…', .65 + q * .3)).catch(console.error), pause(6000)]); } // on a slow device the rest is finished during the drive
+    if (!mine() || !wanted()) return; stage('Starting the engine…', 1); await pause(60); last = 0; frame(performance.now()); await pause(60); if (mine() && wanted()) show(true);
+  } catch (e) { failed = mine(); if (failed) { stage('Could not load the game. Check your connection, then try again.', 0); $('back').hidden = false; } console.error(e); }
+  finally { if (mine()) { if (!failed) $('loading').hidden = true; if (model && world) renderer.setAnimationLoop(frame); } }
 }
+$('back').onclick = () => { $('loading').hidden = true; if (party.live) party.note('Could not load the road. Leave the room and join again.'); };
 // Menu: the duty of the day and the driver card
 function menu() {
   const d = daily(), r = ROUTES.find(q => q.id === d.map), k = d.dir === 'up' ? 0 : 1, mine = career.c.days[d.day]; $('daily').replaceChildren(`आजची ड्युटी: ${r.name}, ${r.ends[k][0]} to ${r.ends[1 - k][0]}`, Object.assign(document.createElement('small'), { textContent: `${TIMES[d.time].name}${d.rain ? ', rain' : ''}. Same road, weather and traffic for everyone today. ${mine === undefined ? '+50 points' : `Your best: ${mine} / 100`}` }));
   const f = fest(); $('fest').textContent = f ? `${f.mr} ${f.name}. ${f.text} Points × ${f.bonus}.` : ''; $('today').hidden = party.live; card($('record'), career, dress);
 }
 function dress() { const look = { ...career.c.look }; look.deco ||= fest()?.garland ?? 0; model?.dress(look); party.dress(look); if (bus) { bus.spec = look.bus ? OLD : SPEC; bus.gear = Math.min(bus.gear, bus.spec.gears.length); } if (sound) sound.horn = career.c.look.horn; }
-$('daily').onclick = () => { const d = daily(); sideways(); go($('daily'), d.map, d.dir, d); };
+$('daily').onclick = () => { const d = daily(); sideways(); go(d.map, d.dir, d); };
 let ghosts = true; $('ghost').onclick = () => { ghosts = !ghosts; $('ghost').textContent = `Ghost bus: ${ghosts ? 'on' : 'off'}`; $('ghost').setAttribute('aria-pressed', ghosts); };
 // Photo mode: the world waits (not in a room, where it cannot) and the camera goes round the bus
 function shoot(on) {
@@ -223,6 +248,8 @@ function stamps() {
   if (serving && trip.last !== i) { trip.last = i; win(i === 0 ? map.places[0].name : i === duty.stops.length - 1 ? map.places.at(-1).name : duty.stops[i].name); } for (const q of map.spans) if (q.name && b.s > map.s[q.b] && b.s < map.s[q.b] + 40) win(q.name);
 }
 for (const b of document.querySelectorAll('[data-hold]')) { b.onpointerdown = e => { b.setPointerCapture(e.pointerId); keys.add(b.dataset.hold); b.classList.add('down'); }; b.onpointerup = b.onpointercancel = () => { keys.delete(b.dataset.hold); b.classList.remove('down'); }; }
+$('do').onclick = () => press($('do').dataset.do); // phones: the one thing to do next
+for (const b of document.querySelectorAll('nav .x')) b.addEventListener('click', () => { document.querySelector('nav').classList.remove('open'); $('more').setAttribute('aria-expanded', false); });
 $('more').onclick = () => $('more').setAttribute('aria-expanded', document.querySelector('nav').classList.toggle('open'));
 addEventListener('contextmenu', e => { if (running) e.preventDefault(); });  // a long press on a pedal is not a menu
 const canvas = $('view'), fx = new Fx(renderer); fx.attach(scene);
@@ -288,7 +315,8 @@ function view(dt) {
   const bus = seen();
   if (!gaze.drag) { const k = Math.exp(-dt * 4); gaze.yaw *= k; gaze.pitch *= k; }
   const f = [Math.sin(bus.heading), Math.cos(bus.heading)], far = cam !== 1 && !indoors(), deep = map.depth(bus.s), who = foot && !foot.inside ? foot : bus; let fov = 62;
-  mood(Math.min(1, deep / 110));
+  const thick = cloud ? Math.max(0, Math.min(1, (bus.s - cloud[0]) / 600, (cloud[1] - bus.s) / 600)) * (rain ? 1 : [.85, .5, .7][time]) : 0; if (running && thick > .3 && !cloud.told) { cloud.told = true; say('Fog ahead: slow down and use low beam', 4); }
+  mood(Math.min(1, deep / 110), thick);
   if (foot && !(party.host && cam !== 1)) {
     fov = 68; const a = foot.heading - gaze.yaw, p = -.06 + gaze.pitch; up.set(0, 1, 0);
     if (foot.inside) { model.root.updateMatrixWorld(true); eyeY = snap ? floorAt(foot.x) : eyeY + (floorAt(foot.x) - eyeY) * Math.min(1, dt * 9); const y = foot.seat >= 0 ? SIT + 1.58 : eyeY + 1.58 + Math.sin(foot.pace) * .012; model.body.localToWorld(camera.position.set(foot.x, y, foot.z)); model.body.localToWorld(look.set(foot.x + Math.sin(a), y + Math.sin(p), foot.z + Math.cos(a))); }
@@ -317,7 +345,7 @@ function view(dt) {
   if (level >= 8 && running) { const a = Math.min(1, Math.abs(bus.v) / 22) ** 2 * .012; camera.position.x += Math.sin(clock * 23) * a; camera.position.y += Math.sin(clock * 31 + 1) * a; }
 }
 
-const seatKey = document.querySelector('[data-key=KeyB]'), set2 = t => { if (seatKey.textContent !== t) seatKey.textContent = t; }, setKey = (k, t, how = 'key') => { const b = document.querySelector(`[data-${how}=${k}]`); if (b.textContent !== t) b.textContent = t; };
+const setKey = (k, t, how = 'key') => { const b = document.querySelector(`[data-${how}=${k}] span`); if (b.textContent !== t) b.textContent = t; };
 const near5 = n => Math.round(n / 5) * 5 + ' m', PAIR = { close: (n, g) => `too close to ${n}, ${Math.max(0, Math.round(g))} m`, far: (n, g) => `catch up with ${n}, ${near5(g)}`, good: (n, g, back) => `${n} ${near5(g)} ${back ? 'behind' : 'ahead'}`, wait: (n, g) => `${n} is ${near5(g)} behind, slow down` };
 const friends = () => { if (party.convoy && party.pair && !party.host) { const q = party.pair; return `Convoy ${party.convoy.keeping}%: ${PAIR[q.word](party.name(q.ahead ?? q.behind), q.gap, q.behind)}`; } if (party.host) return `With ${party.host.name}${party.ride?.seat === 0 ? ', you are the conductor' : ''}`; const mates = party.riders(party.room?.you).map(p => p.name + (p.ride.seat ? '' : ' (conductor)')); if (mates.length) return `With you: ${mates.join(', ')}`; const n = party.list.find(c => !c.rides), far = n && (n.far > 950 ? (n.far / 1000).toFixed(1) + ' km' : Math.round(n.far / 10) * 10 + ' m'); return n ? `${n.q.name}: ${far} ${n.s > bus.s ? 'ahead' : 'behind'}` : `Room ${party.link.code}: no friends here yet`; };
 function hud() {
@@ -326,7 +354,11 @@ function hud() {
   set('place', `${next.mr} ${next.name}`); set('friends', party.live ? friends() : ghostGap()); set('dist', left > 950 ? (left / 1000).toFixed(1) + ' km' : Math.round(left / 5) * 5 + ' m');
   set('duty', `${clockText(D.now)} · due ${clockText(next.due)} · ${D.aboard} aboard`); $('duty').classList.toggle('late', D.now > next.due + 60);
   set('speed', String(Math.round(Math.abs(bus.v) * 3.6))); set('gear', bus.gear < 0 ? 'R' : bus.gear + (bus.auto ? 'A' : '')); set('rpm', Math.round(bus.rpm / 50) * 50 + ' rpm'); set('grade', Math.round(bus.grade * 100) + '%');
-  $('hud').classList.toggle('cab', cab()); $('hud').classList.toggle('room', party.live); $('hud').classList.toggle('foot', !!foot); $('hud').classList.toggle('ride', !!h); set2(!foot ? 'Get down' : h ? foot.seat >= 0 ? 'Stand up' : 'Sit here' : foot.inside ? 'Sit down' : 'Get in'); setKey('KeyJ', party.ride?.seat === 0 ? 'Ring bell' : 'Be conductor'); setKey('KeyR', foot && party.live ? 'Bring my bus' : 'Back to road'); setKey('KeyH', foot ? 'Wave' : 'Horn', 'hold'); crew.draw(); $('air').value = bus.air; $('heat').value = bus.temp;
+  $('hud').classList.toggle('cab', cab()); $('hud').classList.toggle('room', party.live); $('hud').classList.toggle('foot', !!foot); $('hud').classList.toggle('ride', !!h); setKey('KeyB', !foot ? 'Get down' : h ? foot.seat >= 0 ? 'Stand up' : 'Sit here' : foot.inside ? 'Sit down' : 'Get in'); setKey('KeyJ', party.ride?.seat === 0 ? 'Ring bell' : 'Be conductor'); setKey('KeyR', foot && party.live ? 'Bring my bus' : 'Back to road'); setKey('KeyH', foot ? 'Wave' : 'Horn', 'hold'); crew.draw(); $('air').value = bus.air; $('heat').value = bus.temp;
+  const todo = !touch.matches ? null : h ? party.ride?.seat === 0 && party.news?.phase === 'ready' ? h.flags & 1 ? ['Close the door', 'KeyT'] : ['Ring the double bell', 'KeyJ'] : foot.seat < 0 ? ['Sit here', 'KeyB'] : null
+    : foot ? foot.inside ? ['Sit down', 'KeyB'] : foot.nearDoor(bus) || party.list.some(c => !c.rides && foot.nearDoor(c.o)) ? ['Get in', 'KeyB'] : null
+    : /^Open the door/.test(duty.hint) && !ctl.door ? ['Open the door', 'KeyT'] : ctl.door && (/close the door/.test(duty.hint) || Math.abs(bus.v) > .5) ? ['Close the door', 'KeyT'] : bus.parked && duty.phase === 'drive' && !duty.done ? ['Release the parking brake', 'KeyP'] : null;
+  $('do').hidden = !todo; if (todo) { set('do', todo[0]); $('do').dataset.do = todo[1]; } $('hud').classList.toggle('warn', bus.temp > 220 || bus.air < 5);
   document.querySelector('[data-key=KeyP]').classList.toggle('on', bus.parked); document.querySelector('[data-key=KeyX]').classList.toggle('on', bus.exhaust); document.querySelector('[data-key=KeyF]').classList.toggle('on', bus.gear < 0);
   set('msg', performance.now() < noticeUntil ? notice : h ? h.away ? 'The driver has lost the connection. R brings your own bus here' : foot.seat >= 0 ? '' : Math.abs(h.v) < .3 && doorOpen() ? 'Door open: you can walk out' : party.ride?.seat === 0 && party.news?.phase === 'ready' ? h.flags & 1 ? 'All aboard: close the door (T)' : 'Ring the double bell (J)' : '' : foot ? foot.inside ? 'Press B to sit, or walk out through the door' : foot.nearDoor(bus) || party.list.some(c => !c.rides && foot.nearDoor(c.o)) ? 'Press B to get in' : '' : bus.hit ? 'You touched another vehicle' : bus.scrape ? 'Touching the parapet' : bus.air < 3.5 ? 'Low air: brakes locked, wait for pressure' : bus.fade < .85 ? 'Brakes fading: use low gear and the exhaust brake' : ctl.door && Math.abs(bus.v) > .5 ? 'Passenger door is open' : duty.hint && (duty.phase !== 'drive' || !bus.parked) ? duty.hint : bus.parked && !duty.done ? 'Release the parking brake' : '');
   for (const [k, on] of [['KeyT', h ? h.flags & 1 : ctl.door], ['KeyL', ctl.lights], ['Comma', ctl.signal > 0], ['Period', ctl.signal < 0]]) document.querySelector(`[data-key=${k}]`).classList.toggle('on', !!on);
@@ -366,21 +398,19 @@ function draw(dt) {
   const t = { ...TIMES[time], ...level >= 3 && LOOK[time] }, night = [0, .55, 1][time], sc = world.scenery; if (sc && level >= 1) sc.update(camera, bus.s, scene.fog.color, sky.material.uniforms.b.value, level >= 6 ? night : 0);
   fx.render(scene, camera, { level, night, rain: rain && !map.depth(bus.s), time: clock, haze: scene.fog.color, lamps: sc?.lamps ?? [], lights: ctl.lights, root: model.root, speed: bus.v, inside: cab() || indoors(), cheap: preset < 3, floor: bus.y, hide: level >= 5 && sc ? [...[...sc.segs.values()].flatMap(g => g.children.slice(0, 1)), ...[...world.chunks.values()].map(c => c.o)] : [], dt });
 }
-let isReady; const ready = new Promise(ok => { isReady = ok; }); // the bus model has loaded
-async function boot() {
-  if (SHOT?.map) route = SHOT.map; const [loaded] = await Promise.all([loadBus(import.meta.env.BASE_URL + 'models/lalpari.dat'), load(route)]);
-  model = loaded; scene.add(model.root); rain ||= !SHOT && !!fest()?.rain; setTime(0);
-  start('up'); dress(); menu(); $('resume').hidden = true; $('load').textContent = 'Painting the bus… the first visit takes longest'; await model.warm(renderer, scene, camera); isReady(); renderer.setAnimationLoop(frame); if (!SHOT) model.warmRest(renderer, scene, camera);
-  for (const b of document.querySelectorAll('[data-dir],#daily')) b.disabled = false;
-  $('load').remove();
-  if (SHOT) { // one frozen picture, for comparing levels
+let engineOn; // the bus model, fetched once; after a failure the next try begins again
+const engine = () => engineOn ??= loadBus(import.meta.env.BASE_URL + 'models/lalpari.dat').then(m => { model = m; scene.add(model.root); setTime(time); }).catch(e => { engineOn = null; throw e; });
+rain ||= !SHOT && !!fest()?.rain; menu(); dress(); if (/[?&](room|depot)=/.test(location.search)) page('multi');
+async function picture() {
+  route = SHOT.map ?? route; await Promise.all([engine(), load(route)]); start('up'); dress(); await model.warm(renderer, scene, camera);
+  { // one frozen picture, for comparing levels
     renderer.setAnimationLoop(null); window.pose = shot => { const t0 = performance.now(), q = { s: 15, cam: 0, time: 0, level: 0, rain: false, v: 0, lights: 0, yaw: 0, ...shot }; $('menu').hidden = true; rain = q.rain; ctl.lights = q.lights; bus.place(q.s); bus.parked = false; traffic.all = []; traffic.fill(bus.s, true); if (q.near) for (const [kind, dir, gap] of q.near) traffic.add(kind, dir, bus.s + gap); cam = q.cam; preset = 3; ratio = 1; resize(); time = q.time; setLevel(q.level); gaze.yaw = q.yaw; gaze.drag = [0, 0, 0, 0]; clock = 20; snap = true;
     while (world.update(bus.x, bus.z, 9e9)); const t1 = performance.now(); if (world.scenery) world.scenery.eager = true;
     for (let i = 0; i < 8; i++) { bus.v = q.v; bus.step(1 / 60, { steer: autoSteer() }); traffic.update(1 / 60, bus); fleet.sync(traffic.all, q.time); model.setPeople(q.people ?? 20); model.setNear(q.full ?? cam === 1); model.sync(bus, { ...ctl, night: q.time === 2, brake: 0, throttle: 0, inside: cam === 1 }, 1 / 60, clock); snap = true; view(1 / 60); if (cam === 1) model.renderMirror(renderer, scene, camera); draw(1 / 60); clock += 1 / 60; }
       window.took = [Math.round(t1 - t0), Math.round(performance.now() - t1)]; // ms to build, ms to draw
     }; pose(SHOT); document.title = 'shot ready'; return;
   }
-  if (import.meta.env.DEV) window.game = { career, trip, get bus() { return bus; }, get foot() { return foot; }, toBus, get traffic() { return traffic; }, get map() { return map; }, get world() { return world; }, get duty() { return duty; }, result, fx, party, get stands() { return stands; }, crew, get figure() { return figure; }, setLevel, draw, set rain(v) { rain = v; setTime(time); }, set night(v) { setTime(v); }, get level() { return level; }, renderer, press, frame, camera, scene, input, drive, ctl, gaze, Sound, get model() { return model; }, get sound() { return sound; } };
 }
+if (import.meta.env.DEV) window.game = { career, trip, get bus() { return bus; }, get foot() { return foot; }, toBus, get traffic() { return traffic; }, get map() { return map; }, get world() { return world; }, get duty() { return duty; }, result, fx, party, get stands() { return stands; }, crew, get figure() { return figure; }, setLevel, draw, set rain(v) { rain = v; setTime(time); }, set night(v) { setTime(v); }, get level() { return level; }, renderer, press, frame, camera, scene, input, drive, ctl, gaze, Sound, get model() { return model; }, get sound() { return sound; } };
 const autoSteer = () => duty.auto(bus, { door: false }).steer;
-boot().catch(e => { $('load').textContent = 'The game could not load. ' + e.message; throw e; });
+if (SHOT) picture();

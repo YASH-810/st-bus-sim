@@ -85,8 +85,8 @@ for (const rev of [false, true]) test(`khopoli to lonavala, stand to stand: town
   console.log({ rev, steep, radius: 1 / tight, where, minutes: d.time / 60, lates, hot, hit: [...new Set(hit)].slice(0, 9), faults: d.faults, score: d.score, stops: d.stops.map(q => Math.round(q.s)), at: b.s });
   assert.ok(steep < .1); assert.ok(1 / tight > 11); assert.ok(d.done); assert.equal(hit.length, 0); assert.equal(d.score, 100);
 });
-for (const rev of [false, true]) test(`tamhini ghat: a clean duty from the foot to the plateau ${rev ? 'down' : 'up'}`, () => {
-  const j = JSON.parse(readFileSync('public/map/tamhini-ghat.json', 'utf8')), b0 = readFileSync('public/map/tamhini-ghat.dat'), m = new RouteMap(j, new Int16Array(b0.buffer.slice(b0.byteOffset, b0.byteOffset + b0.length)), rev); let steep = 0, tight = 0, where = 0;
+for (const name of ['tamhini-ghat', 'malshej-ghat']) for (const rev of [false, true]) test(`${name}: a clean duty from the foot to the plateau ${rev ? 'down' : 'up'}`, () => {
+  const j = JSON.parse(readFileSync(`public/map/${name}.json`, 'utf8')), b0 = readFileSync(`public/map/${name}.dat`), m = new RouteMap(j, new Int16Array(b0.buffer.slice(b0.byteOffset, b0.byteOffset + b0.length)), rev); let steep = 0, tight = 0, where = 0;
   for (let i = 1; i < m.n; i++) { steep = Math.max(steep, Math.abs(m.y[i] - m.y[i - 1]) / (m.s[i] - m.s[i - 1])); if (Math.abs(m.curv[i]) > tight) { tight = Math.abs(m.curv[i]); where = m.s[i]; } }
   for (let s = 2; s < m.length - 2; s += 9) { const p = m.at(s), t = m.terrain(p.x, p.z); assert.ok(m.kind[p.i] === 2 ? t > p.y + 11 : t < p.y, `ground at ${s}: ${t - p.y}`); }
   const b = new Bus(m), d = new Duty(m, () => .5), ctl = { door: false }, lates = [], hit = []; b.parked = false; let hot = 0; while (!d.done && d.time < 5400) { b.step(1 / 60, d.auto(b, ctl)); if (m.yard(b.s) > .9) assert.ok(b.side < m.at(b.s).half + 9 - 1.2, 'keeps clear of the platform and the parked buses'); d.update(1 / 60, b, ctl.door); if (b.scrape > .29) hit.push(Math.round(b.s)); hot = Math.max(hot, b.temp); if (d.phase === 'serve' && lates.length <= d.i) lates.push(Math.round(d.late)); }

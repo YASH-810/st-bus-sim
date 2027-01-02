@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
-<meta name="description" content="Drive a Maharashtra state bus on real roads in your browser: Pasarni Ghat from Wai to Panchgani, Tamhini Ghat, and the Mumbai–Pune Expressway Missing Link.">
+<meta name="description" content="Drive a Maharashtra state bus on real roads in your browser: Pasarni Ghat from Wai to Panchgani, Tamhini Ghat, Malshej Ghat, and the Mumbai–Pune Expressway Missing Link.">
 <title>Ghat Duty: real Maharashtra bus routes</title>
 <link rel="icon" href="/icon.svg">
 <link rel="manifest" href="/app.webmanifest">
@@ -17,7 +17,7 @@
   <div id="dash">
     <div><b id="speed">0</b><small>km/h</small></div>
     <div><b id="gear">1</b><small id="rpm">600 rpm</small></div>
-    <div><small>Air</small><meter id="air" min="0" max="9" low="4.5" optimum="9"></meter><small>Brake heat</small><meter id="heat" min="0" max="600" low="250" high="400" optimum="0"></meter></div>
+    <div class="gauges"><small>Air</small><meter id="air" min="0" max="9" low="4.5" optimum="9"></meter><small>Brake heat</small><meter id="heat" min="0" max="600" low="250" high="400" optimum="0"></meter></div>
     <div><b id="grade">0%</b><small>slope</small></div>
   </div>
   <p id="msg" role="status"></p>
@@ -25,21 +25,34 @@
   <div id="talkbox" hidden><div id="phrases"></div><form id="write"><button id="whom" type="button">To: everyone</button><input id="words" maxlength="120" autocomplete="off" aria-label="Message"><button>Send</button></form></div>
   <div id="ticket" hidden><b id="asks"></b><div id="offers"></div></div>
   <nav>
-    <button data-key="KeyP">Parking brake</button><button data-key="KeyX" class="x">Exhaust brake</button><button data-key="KeyF">Reverse gear</button><button data-key="KeyR" class="x">Back to road</button><button data-key="KeyO" class="x">Auto driver</button><button data-key="KeyC">Camera</button><button data-key="KeyT">Door</button><button data-key="KeyB">Get down</button><button data-key="KeyJ" class="crew">Be conductor</button><button data-key="KeyL" class="x">Lights</button><button data-key="Comma" class="x" aria-label="Left indicator">◀ Left</button><button data-key="Period" class="x" aria-label="Right indicator">Right ▶</button><button data-hold="KeyH">Horn</button><button data-key="KeyI" class="mate">Say</button><button data-hold="KeyY" class="mate voice">Talk</button><button data-key="KeyN" class="x">Time of day</button><button data-key="KeyV" class="x">Rain</button><button data-key="KeyU" class="x">Sound</button><button data-key="KeyZ" class="x">Photo</button><button data-key="Escape">Menu</button><button id="more" aria-expanded="false">More</button>
+    <button data-key="KeyP"><i aria-hidden="true">P</i><span>Parking brake</span></button><button data-key="KeyX" class="x"><span>Exhaust brake</span></button><button data-key="KeyF"><i aria-hidden="true">R</i><span>Reverse gear</span></button><button data-key="KeyR" class="x"><span>Back to road</span></button><button data-key="KeyO" class="x"><span>Auto driver</span></button><button data-key="KeyC"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h4l2-3h6l2 3h4v11H3zM12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7"/></svg><span>Camera</span></button><button data-key="KeyT"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V3h14v18M12 3v18M9 11v3M15 11v3M3 21h18"/></svg><span>Door</span></button><button data-key="KeyB" class="x"><span>Get down</span></button><button data-key="KeyJ" class="crew"><span>Be conductor</span></button><button data-key="KeyL" class="x"><span>Lights</span></button><button data-key="Comma" class="x" aria-label="Left indicator"><span>◀ Left</span></button><button data-key="Period" class="x" aria-label="Right indicator"><span>Right ▶</span></button><button data-hold="KeyH"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h3l8 5V5l-8 5zM18 9q2 3 0 6M20.5 6.5q4 5.5 0 11"/></svg><span>Horn</span></button><button data-key="KeyI" class="mate"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H11l-5 4v-4H4z"/></svg><span>Say</span></button><button data-hold="KeyY" class="mate voice"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span>Talk</span></button><button data-key="KeyN" class="x"><span>Time of day</span></button><button data-key="KeyV" class="x"><span>Rain</span></button><button data-key="KeyU" class="x"><span>Sound</span></button><button data-key="KeyZ" class="x"><span>Photo</span></button><button data-key="Escape"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg><span>Menu</span></button><button id="more" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg><span>More</span></button>
   </nav>
   <div id="photobar" hidden><span>Drag to look round the bus</span><button id="nearer" type="button" aria-label="Nearer">+</button><button id="farther" type="button" aria-label="Farther">−</button><button id="savephoto" type="button">Save picture</button><button data-key="KeyZ" type="button">Back</button></div>
+  <button id="do" type="button" hidden></button>
   <div id="touch">
     <svg id="wheel" viewBox="-50 -50 100 100" role="img" aria-label="Steering wheel: drag to turn"><circle r="49" fill="#1f2a2e66"/><path d="M-40 4Q0-12 40 4M0 0V42" fill="none" stroke="#2b2724" stroke-width="8"/><circle r="43" fill="none" stroke="#1d1916" stroke-width="10"/><circle r="43" fill="none" stroke="#6b6058" stroke-width="2"/><circle r="12" fill="#3a332e" stroke="#6b6058"/><path d="M0-48V-38" stroke="#ffc93c" stroke-width="4"/></svg>
     <div><button id="brake" data-hold="KeyS">Brake</button><button id="gas" data-hold="KeyW">Accel</button></div>
   </div>
 </div>
 <button id="turn" type="button"><svg viewBox="0 0 80 80" width="96" aria-hidden="true"><rect x="26" y="8" width="28" height="50" rx="5" fill="none" stroke="#fff" stroke-width="3" opacity=".45"/><rect x="12" y="40" width="54" height="30" rx="5" fill="#1f2a2e" stroke="#ffc93c" stroke-width="4"/></svg><b>फोन आडवा करा</b>Turn your phone sideways to drive</button>
-<main id="menu">
-  <h1>घाट ड्युटी <span>Ghat Duty</span></h1>
-  <section id="result" aria-live="polite" hidden></section>
-  <p>Choose a real road, then work one ST duty on it. Stop in the yellow bays, open the door, and leave on the double bell.</p>
-  <section id="party" aria-label="Drive with friends">
-    <div id="lobby"><h2>मित्रांसोबत <span>Drive with friends</span></h2>
+<section id="loading" aria-label="Loading" hidden>
+  <h2 id="bound"></h2><p id="leg"></p>
+  <div id="way"><svg viewBox="0 0 64 30" width="64" aria-hidden="true"><path d="M3 4h54q4 0 4 5v14H3z" fill="#c8281e"/><path d="M3 15h58v3H3z" fill="#ffc93c"/><path d="M7 7h9v6H7zm12 0h9v6h-9zm12 0h9v6h-9zm12 0h7v6h-7zm10 0h4l3 6h-7z" fill="#cfe3ea"/><g fill="#1b1d1e" stroke="#8d9292" stroke-width="1.5"><circle cx="15" cy="24" r="4.5"/><circle cx="49" cy="24" r="4.5"/></g></svg></div>
+  <p id="stage" role="status"></p><p id="tip"></p><button id="back" type="button" hidden>Back to the menu</button>
+</section>
+<main id="menu" class="fresh" data-page="home">
+  <h1 data-on="home">घाट ड्युटी <span>Ghat Duty</span></h1>
+  <section id="result" data-on="home" aria-live="polite" hidden></section>
+  <div id="modes" data-on="home">
+    <button id="resume" type="button" hidden>पुढे चला <span>Resume</span></button>
+    <button type="button" data-go="solo">एकट्याने <span>Solo</span></button>
+    <button type="button" data-go="multi">मित्रांसोबत <span>Multiplayer</span></button>
+    <button type="button" data-go="settings">सेटिंग्ज <span>Settings</span></button>
+    <button type="button" data-go="help">मदत <span>Help and controls</span></button>
+  </div>
+  <header id="top" data-on="solo multi settings help"><button type="button" data-go="home">← Back</button><h2 id="pagename"></h2></header>
+  <section id="party" data-on="multi" aria-label="Drive with friends">
+    <div id="lobby"><h2>खोली <span>Make a room, or join a friend’s</span></h2>
       <label>Your name<input id="nick" maxlength="16" autocomplete="nickname" spellcheck="false"></label>
       <button id="make" type="button">Create room</button>
       <form id="enter"><label>Room code<input id="code" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false"></label><button id="join">Join</button></form>
@@ -48,15 +61,22 @@
     <p id="voicenote" hidden>Voice is on. Hold Talk (Y) to speak. People in your bus hear you clearly; others up to 60 m away hear you more quietly. Nothing is recorded. Mute anyone in the list above.</p>
     <p id="roomnote" role="status"></p>
   </section>
-  <section id="today" aria-label="Duty of the day"><button id="daily" type="button" disabled></button><button id="ghost" type="button" aria-pressed="true">Ghost bus: on</button><p id="fest"></p></section>
-  <details id="career"><summary>चालक कार्ड <span>Driver card</span></summary><div id="record"></div></details>
-  <details id="online"><summary>आगार <span>Depots, today’s table and public rooms</span></summary><p id="onlinenote" role="status"></p><div id="boards"></div></details>
-  <div id="pick"></div>
-  <p id="load" role="status">Loading the bus…</p>
-  <button id="resume" hidden>Resume</button>
-  <button id="quality">Graphics: Medium</button>
-  <dl><dt>W / S</dt><dd>Accelerate, brake</dd><dt>A / D</dt><dd>Steer</dd><dt>P</dt><dd>Parking brake</dd><dt>X</dt><dd>Exhaust brake</dd><dt>C</dt><dd>Camera</dd><dt>F</dt><dd>Reverse (when stopped)</dd><dt>G, Q / E</dt><dd>Manual gears, shift</dd><dt>R</dt><dd>Put bus back on the road</dd><dt>O</dt><dd>Auto driver</dd><dt>H</dt><dd>Horn</dd><dt>T</dt><dd>Passenger door</dd><dt>B</dt><dd>Leave the seat, walk, get back in</dd><dt>J</dt><dd>In a friend’s bus: be conductor, ring the bell</dd><dt>I, Enter</dt><dd>With friends: say a phrase, write</dd><dt>Y</dt><dd>With friends: hold to talk</dd><dt>, / .</dt><dd>Left, right indicator</dd><dt>L</dt><dd>Headlights</dd><dt>N</dt><dd>Morning, dusk, night</dd><dt>K</dt><dd>Wipers</dd><dt>V</dt><dd>Rain on or off</dd><dt>0 – 9</dt><dd>Graphics level</dd><dt>U</dt><dd>Sound on or off</dd><dt>Z</dt><dd>Photo mode</dd><dt>Drag</dt><dd>Look around</dd></dl>
-  <footer><span id="credit">Map data © OpenStreetMap contributors. Terrain: Copernicus DEM.</span> Independent project, not affiliated with MSRTC. Early prototype; not for navigation.</footer>
+  <section id="today" data-on="solo" aria-label="Duty of the day"><button id="daily" type="button"></button><p id="fest"></p></section>
+  <details id="career" data-on="solo"><summary>चालक कार्ड <span>Driver card</span></summary><div id="record"></div></details>
+  <div id="pick" data-on="solo multi"></div>
+  <details id="online" data-on="multi"><summary>आगार <span>Depots, today’s table and public rooms</span></summary><p id="onlinenote" role="status"></p><div id="boards"></div></details>
+  <section id="options" data-on="settings">
+    <button id="quality" type="button">Graphics: Medium</button><p>Higher looks better. Lower runs faster on phones and older computers.</p>
+    <button id="soundkey" type="button" aria-pressed="true">Sound: on</button><p>Engine, horn, passengers and the conductor’s voice.</p>
+    <button id="ghost" type="button" aria-pressed="true">Ghost bus: on</button><p>In Solo, race a see-through copy of your own best run.</p>
+  </section>
+  <section id="helping" data-on="help">
+    <p>Choose a real road, then work one ST duty on it. Stop in the yellow bays, open the door, and leave on the double bell.</p>
+    <h3>Controls</h3>
+    <dl class="board"><dt>W / S</dt><dd>Accelerate, brake</dd><dt>A / D</dt><dd>Steer</dd><dt>P</dt><dd>Parking brake</dd><dt>X</dt><dd>Exhaust brake</dd><dt>C</dt><dd>Camera</dd><dt>F</dt><dd>Reverse (when stopped)</dd><dt>G, Q / E</dt><dd>Manual gears, shift</dd><dt>R</dt><dd>Put bus back on the road</dd><dt>O</dt><dd>Auto driver</dd><dt>H</dt><dd>Horn</dd><dt>T</dt><dd>Passenger door</dd><dt>B</dt><dd>Leave the seat, walk, get back in</dd><dt>J</dt><dd>In a friend’s bus: be conductor, ring the bell</dd><dt>I, Enter</dt><dd>With friends: say a phrase, write</dd><dt>Y</dt><dd>With friends: hold to talk</dd><dt>, / .</dt><dd>Left, right indicator</dd><dt>L</dt><dd>Headlights</dd><dt>N</dt><dd>Morning, dusk, night</dd><dt>K</dt><dd>Wipers</dd><dt>V</dt><dd>Rain on or off</dd><dt>0 – 9</dt><dd>Graphics level</dd><dt>U</dt><dd>Sound on or off</dd><dt>Z</dt><dd>Photo mode</dd><dt>Drag</dt><dd>Look around</dd></dl>
+    <dl class="tap"><dt>Wheel</dt><dd>Drag round to steer</dd><dt>Accel, Brake</dt><dd>Hold the pedals</dd><dt>Parking brake</dt><dd>Tap to release before you start</dd><dt>Door</dt><dd>Open and close it at a stop</dd><dt>Camera</dt><dd>Outside, driver’s seat, from above</dd><dt>Get down</dt><dd>Leave the seat and walk</dd><dt>More</dt><dd>Exhaust brake, lights, indicators, rain, photo</dd><dt>Drag the road</dt><dd>Look around</dd></dl>
+  </section>
+  <footer data-on="solo multi help"><span id="credit">Map data © OpenStreetMap contributors. Terrain: Copernicus DEM.</span> Independent project, not affiliated with MSRTC. Early prototype; not for navigation.</footer>
 </main>
 <script type="module" src="/src/main.js"></script>
 </html>

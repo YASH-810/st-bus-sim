@@ -245,9 +245,9 @@ export async function loadBus(url) {
     // while the page stays alive: first what the menu shows, the others behind it. Until its set is ready a mirror keeps its last picture.
     async warm(renderer, scene, camera) { lamps(false); root.updateMatrixWorld(true); await renderer.compileAsync(scene, camera); },
     // One shader at a time: a long queue would hold up anything new that the game needs meanwhile.
-    async warmRest(renderer, scene, camera) {
-      const build = async (on, rt) => { const seen = new Set(), list = []; scene.traverse(o => { const k = o.material && !o.isSprite && [o.material].flat().map(m => m.uuid) + !!o.isInstancedMesh + !!o.isSkinnedMesh + !!o.receiveShadow; if (k && !seen.has(k)) { seen.add(k); list.push(o); } });
-        for (const o of list) { const was = beam.visible; lamps(on); renderer.setRenderTarget(rt); const done = renderer.compileAsync(o, camera, scene); renderer.setRenderTarget(null); lamps(was); await done; } };
+    async warmRest(renderer, scene, camera, step) {
+      let done = 0; const build = async (on, rt) => { const seen = new Set(), list = []; scene.traverse(o => { const k = o.material && !o.isSprite && [o.material].flat().map(m => m.uuid) + !!o.isInstancedMesh + !!o.isSkinnedMesh + !!o.receiveShadow; if (k && !seen.has(k)) { seen.add(k); list.push(o); } });
+        for (const [i, o] of list.entries()) { step?.((done + (i + 1) / list.length) / 3); const was = beam.visible; lamps(on); renderer.setRenderTarget(rt); const ready = renderer.compileAsync(o, camera, scene); renderer.setRenderTarget(null); lamps(was); await ready; } done++; };
       await build(false, mirrors[0].rt); mirrorsReady = true; await build(true, null); await build(true, mirrors[0].rt); return true;
     },
     // Every other frame, and only for mirrors the driver can see. Shadows are reused from the previous main pass.

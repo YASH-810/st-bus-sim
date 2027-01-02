@@ -4,7 +4,7 @@ import { daily, today } from '../server/rules.js';
 
 export { daily, today };
 
-const GHATS = ['wai-panchgani', 'khopoli-lonavala', 'tamhini-ghat'], FRESH = { points: 0, duties: 0, clean: 0, ghat: 0, sum: 0, rides: 0, stamps: [], own: [], look: { paint: 0, horn: 0, deco: 0, bus: 0 }, days: {}, streak: 0, best: {} };
+const GHATS = ['wai-panchgani', 'khopoli-lonavala', 'tamhini-ghat', 'malshej-ghat'], FRESH = { points: 0, duties: 0, clean: 0, ghat: 0, sum: 0, rides: 0, stamps: [], own: [], look: { paint: 0, horn: 0, deco: 0, bus: 0 }, days: {}, streak: 0, best: {} };
 // `has` gives how much is done and how much is needed
 export const RANKS = [
   { name: 'Trainee', mr: 'शिकाऊ', has: () => [1, 1] },
