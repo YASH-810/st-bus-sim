@@ -100,7 +100,7 @@ export class Scenery {
     this.mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9 }); this.leaf = new THREE.MeshLambertMaterial({ vertexColors: true }); this.wire = new THREE.LineBasicMaterial({ color: '#23272a' });
     this.glow = new THREE.MeshBasicMaterial({ color: '#8d8b80' }); const m = world.map, far = s => Math.min(s, m.length - s);
     for (let s = 24; s < m.length - 12; s += 32) if ((far(s) < 900 || m.kindAt(s) === 1) && m.kindAt(s) !== 2 && !this.busy(s, 9)) { const h = m.at(s).half, p = m.at(s, h - .1); this.lamps.push({ s, p: new THREE.Vector3(p.x, p.y + 6.3, p.z) }); }
-    this.town(); this.ridges();
+    this.town();
   }
   busy(s, r) { return this.w.map.yard(s) > 0 || this.w.map && (this.w.stops ?? []).some(q => Math.abs(q.s - 4 - s) < r); }
   inst(geo, mat, list, parent, shadow) { if (!list.length) return; const o = new THREE.InstancedMesh(geo, mat, list.length); list.forEach((x, i) => { o.setMatrixAt(i, x.m ?? x); if (x.c) o.setColorAt(i, x.c); }); o.castShadow = !!shadow; o.receiveShadow = true; o.computeBoundingSphere(); parent.add(o); this.count += list.length; return o; }
@@ -147,13 +147,7 @@ export class Scenery {
     const solid = new THREE.MeshStandardMaterial({ roughness: .75 }); for (const k in L) this.inst({ tank, shutter: rib, pipe: noUv(new THREE.CylinderGeometry(.055, .055, 1, 7)) }[k] ?? cube, solid, L[k], near, k === 'shade' || k === 'rail' || k === 'tank'); this.root.add(near); this.solid = solid;
     const bulbs = this.lamps.map(l => { const q = m.at(l.s); d.rotation.set(0, q.heading, 0); d.position.set(l.p.x, l.p.y - .08, l.p.z); d.scale.set(.6, .05, .2); d.updateMatrix(); return d.matrix.clone(); }); this.inst(cube, this.glow, bulbs, near);
   }
-  // Two rows of flat-topped Sahyadri hills as silhouettes. They move with the camera, like the sky.
-  ridges() {
-    this.far = [0, 1].map(k => { const n = noise(301 + k, 24), q = noise(330 + k, 96), R = 5000 - k * 1900, P = [], I = []; for (let i = 0; i <= 240; i++) { const u = i / 240, a = u * Math.PI * 2, t = Math.max(0, n(u, .3) - .32) * 1.5, h = Math.min(.62, t) * (620 - k * 300) + q(u, .7) * 45; P.push(Math.cos(a) * R, -500, Math.sin(a) * R, Math.cos(a) * R, h, Math.sin(a) * R); if (i < 240) { const j = i * 2; I.push(j, j + 1, j + 2, j + 1, j + 3, j + 2); } }
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('up', new THREE.Float32BufferAttribute(P.filter((_, i) => i % 3 === 1).map((_, i) => i % 2), 1)); g.setIndex(I); const o = new THREE.Mesh(g, new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { a: { value: new THREE.Color() }, b: { value: new THREE.Color() } }, vertexShader: 'attribute float up; varying float y; void main(){y=up;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'uniform vec3 a,b; varying float y; void main(){gl_FragColor=vec4(mix(a,b,smoothstep(.72,1.,y)),1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' })); o.renderOrder = -1; o.frustumCulled = false; this.root.add(o); return o; });
-  }
-  update(camera, s, haze, top, night) {
-    this.far.forEach((o, k) => { o.position.set(camera.position.x, this.w.map.at(s).y - 60, camera.position.z); o.material.uniforms.a.value.copy(haze); o.material.uniforms.b.value.copy(haze).lerp(top, .3 + k * .15).multiplyScalar(.78 - k * .12); });
+  update(s, night) {
     this.glow.color.set('#8d8b80').lerp(new THREE.Color(10, 6.4, 2.6), night);
     const k0 = Math.floor(s / SEG), last = Math.floor(this.w.map.length / SEG); let built = false;
     for (const [k, g] of this.segs) if (Math.abs(k - k0) > 4) { this.root.remove(g); g.traverse(o => { if (o.isInstancedMesh) { this.count -= o.count; o.dispose(); } else if (o.isLineSegments) o.geometry.dispose(); }); this.segs.delete(k); }

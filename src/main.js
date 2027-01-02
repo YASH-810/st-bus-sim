@@ -25,6 +25,8 @@ import { Chat } from './chat.js';
 import { Voice } from './voice.js';
 import { Ride, Road } from './ride.js';
 import { addBumps } from './bumps.js';
+import { Far, loadFar } from './far.js';
+import { rugged } from './relief.js';
 
 // tools/shot.mjs opens the game with ?shot={...} to get the same picture every time.
 const SHOT = import.meta.env.DEV && JSON.parse(new URLSearchParams(location.search).get('shot')); if (SHOT) Math.random = rng(1);
@@ -34,19 +36,19 @@ const fetchOk = async u => { const r = await fetch(u, { signal: AbortSignal.time
 const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: true, powerPreference: 'high-performance' });
 renderer.shadowMap.enabled = true; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15;
 const scene = new THREE.Scene(), HAZE = '#c3d0d2'; scene.background = new THREE.Color(HAZE); scene.fog = new THREE.Fog(HAZE, 250, 1850);
-const camera = new THREE.PerspectiveCamera(62, 1, .1, 6000);
+const camera = new THREE.PerspectiveCamera(62, 1, .1, 24000);
 const hemi = new THREE.HemisphereLight('#dcebf5', '#8a7550', 1.9); scene.add(hemi);
 const sun = new THREE.DirectionalLight('#fff0d2', 3); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0004; sun.shadow.normalBias = .05;
 Object.assign(sun.shadow.camera, { left: -55, right: 55, top: 55, bottom: -55, near: 1, far: 320 }); scene.add(sun, sun.target);
-const sky = new THREE.Mesh(new THREE.SphereGeometry(5000, 24, 12), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { a: { value: new THREE.Color(HAZE) }, b: { value: new THREE.Color('#5f9ac4') } },
+const sky = new THREE.Mesh(new THREE.SphereGeometry(20000, 24, 12), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { a: { value: new THREE.Color(HAZE) }, b: { value: new THREE.Color('#5f9ac4') } },
   vertexShader: 'varying float h;void main(){h=normalize(position).y;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
   fragmentShader: 'varying float h;uniform vec3 a,b;void main(){gl_FragColor=vec4(mix(a,b,smoothstep(.02,.55,h)),1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' })); scene.add(sky);
 
 // Time of day. The bus paint and glass reflect a small copy of the sky.
 const TIMES = [
-  { name: 'Morning', haze: '#c3d0d2', top: '#5f9ac4', sun: '#fff0d2', power: 3, hemi: 1.9, at: [90, 130, 70], fog: 1850 },
-  { name: 'Dusk', haze: '#d39a78', top: '#4c5c86', sun: '#ff9a5c', power: 1.7, hemi: .85, at: [-130, 38, -40], fog: 1500 },
-  { name: 'Night', haze: '#0c1320', top: '#04070f', sun: '#7f9bd0', power: .5, hemi: .34, at: [60, 120, -80], fog: 900 },
+  { name: 'Morning', haze: '#c3d0d2', top: '#5f9ac4', sun: '#fff0d2', power: 3, hemi: 1.9, at: [90, 130, 70], fog: 2500 },
+  { name: 'Dusk', haze: '#d39a78', top: '#4c5c86', sun: '#ff9a5c', power: 1.7, hemi: .85, at: [-130, 38, -40], fog: 2100 },
+  { name: 'Night', haze: '#0c1320', top: '#04070f', sun: '#7f9bd0', power: .5, hemi: .34, at: [60, 120, -80], fog: 1400 },
 ];
 // From level 3 the sun is the one strong light: lower and warmer, with cool light from the sky in the shadows.
 const LOOK = [{ sun: '#ffd79c', power: 5.2, hemi: .8, at: [105, 74, 58], env: .9 }, { sun: '#ff8a48', power: 2.9, hemi: .5, at: [-120, 30, -36], env: .9 }, { sun: '#8fa9dc', power: .75, hemi: .36, at: [60, 120, -80], env: .8 }];
@@ -133,10 +135,13 @@ async function load(name) { // a route is fetched the first time it is chosen
   if (data[name]) return; const get = (end, how) => fetchOk(base + name + end).then(how), [json, heights, cover] = await Promise.all([get('.json', r => r.json()), get('.dat', r => r.arrayBuffer()), get('-cover.dat', r => new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())]);
   data[name] = { json: { ...json, cover: new Uint8Array(cover) }, heights: new Int16Array(heights) };
 }
+// The hills on the horizon come when they come: without them there is haze
+let far = null;
+function hills(name) { const d = data[name], w = world; (d.far ??= fetchOk(base + name + '-far.dat').then(loadFar)).then(q => { if (world === w) far = new Far(w, q); }).catch(e => { d.far = null; console.warn('No far hills:', e.message); }); }
 function start(dir, slot = 0, near = 0, day = null) {
   const rand = day ? rng(day.seed) : Math.random, best = career.c.best[`${route}-${dir}`]; Object.assign(trip, { dir, day, hot: false, last: -1, run: party.live ? null : new Ghost(), ghost: !party.live && best ? new Ghost(best.track) : null }); career.fresh = [];
-  world?.dispose(); const { json, heights } = data[route]; $('credit').textContent = json.attribution;
-  map = new RouteMap(json, heights, dir === 'down'); cloud = json.mist ? json.mist.map(s => dir === 'down' ? map.length - s : s).sort((a, b) => a - b) : null; world = new World(scene, map); duty = new Duty(map, rand, fest(day?.day)?.crowd); duty.stops[0].s += slot * 13; // in a room the buses stand one behind the other
+  world?.dispose(); far = null; const { json, heights } = data[route]; $('credit').textContent = json.attribution;
+  map = new RouteMap(json, heights, dir === 'down'); cloud = json.mist ? json.mist.map(s => dir === 'down' ? map.length - s : s).sort((a, b) => a - b) : null; data[route].rough = rugged(map, data[route].rough); world = new World(scene, map); hills(route); duty = new Duty(map, rand, fest(day?.day)?.crowd); duty.stops[0].s += slot * 13; // in a room the buses stand one behind the other
   traffic = new Traffic(map, duty.stops, rand, low ? 8 : 12); world.addStops(duty.stops); stands?.close(); stands = new Stands(world.stops); falls = new Falls(world); if (party.live) traffic.all = []; traffic.keep = party.convoy ? 4 : 0; parkBuses(); bumps = new Road(map, duty.stops); ride = new Ride(bumps); traffic.bumps = bumps; addBumps(world, bumps); world.setLevel(level); fx.cut = true; $('result').hidden = true; $('menu').classList.remove('fresh');
   foot = null; crew.clear(); party.news = null; const k = duty.stops.findLastIndex((q, i) => q.s < near && i < duty.stops.length - 1); bus = new Bus(map, k > 0 ? duty.stops[k].s - 6.2 : 15 + slot * 13); if (k > 0) duty.join(k); bus.spec = career.c.look.bus ? OLD : SPEC; bus.parked = false; model.setBoard(map.places[0].mr, map.places.at(-1).mr); Object.assign(ctl, { door: false, signal: 0, wipers: false });
   auto = false; arrived = 0; Object.assign(input, { throttle: 0, brake: 0, steer: 0 }); world.update(bus.x, bus.z, 1500); snap = true;
@@ -414,11 +419,11 @@ function frame(now) {
   const at = seen(), h = party.host; if (h) Object.assign(state, { door: !!(h.flags & 1), lights: h.flags & 4 ? 2 : h.flags & 2 ? 1 : 0, signal: h.flags & 8 ? 1 : h.flags & 16 ? -1 : 0, brake: h.flags & 32 ? .5 : 0, horn: !!(h.flags & 64), throttle: h.accel > .1 ? .6 : 0 });
   race(live ? dt : .001); fleet.sync(party.live ? [...party.drawn.filter(c => !c.near), ...traffic.all.filter(c => Math.hypot(c.x - at.x, c.z - at.z) < 750)] : traffic.all, time); model.setPeople(h ? h.aboard : duty.aboard, party.live ? party.taken(h ? party.aboard : party.room.you) : []); model.setNear(state.inside || !!foot); if (live) { ride.step(dt, at); jolt(at); } state.blink = model.sync(at, state, live ? dt : .001, clock, ride, calm.matches ? .3 : state.inside ? 1 : 1.3); me(dt, live); voice.update(camera, state.rain); fall = falls.update(rain, clock, time, at.x, at.z); if (live) puffs.update(dt, at, model.root, { ...state, night: time, half: map.at(at.s).half }, camera, renderer.domElement.height);
   state.people = h ? h.aboard : duty.aboard; state.fall = fall; state.dark = time === 2 || map.depth(at.s) > 0; state.stand = Math.max(0, 1 - Math.min(...world.stops.map(q => Math.abs(q.s - at.s))) / 45) * (foot && !foot.inside ? 1 : .5); if (live) sound?.update(at, state);
-  stands.step(live ? dt : .001, at.x, at.z, low ? 4 : 8, foot); world.update(at.x, at.z, 5, map.depth(at.s) > 900); view(dt); if (cab() && (!low || ++skip % 3 === 0)) model.renderMirror(renderer, scene, camera); draw(dt);
+  stands.step(live ? dt : .001, at.x, at.z, low ? 4 : 8, foot); world.update(at.x, at.z, 5, map.depth(at.s) > 900); far?.update(at.x, at.z, scene.fog.far < 1100, low); view(dt); if (cab() && (!low || ++skip % 3 === 0)) model.renderMirror(renderer, scene, camera); draw(dt);
 }
 function draw(dt) {
   const bus = seen();
-  const t = { ...TIMES[time], ...level >= 3 && LOOK[time] }, night = [0, .55, 1][time], sc = world.scenery; if (sc && level >= 1) sc.update(camera, bus.s, scene.fog.color, sky.material.uniforms.b.value, level >= 6 ? night : 0);
+  const t = { ...TIMES[time], ...level >= 3 && LOOK[time] }, night = [0, .55, 1][time], sc = world.scenery; if (sc && level >= 1) sc.update(bus.s, level >= 6 ? night : 0);
   fx.render(scene, camera, { level, night, rain: rain && !map.depth(bus.s), time: clock, haze: scene.fog.color, lamps: sc?.lamps ?? [], lights: ctl.lights, root: model.root, speed: bus.v, inside: cab() || indoors(), cheap: preset < 3, floor: bus.y, hide: level >= 5 && sc ? [...[...sc.segs.values()].flatMap(g => g.children.slice(0, 1)), ...[...world.chunks.values()].map(c => c.o)] : [], dt });
 }
 let engineOn; // the bus model, fetched once; after a failure the next try begins again
@@ -428,12 +433,12 @@ async function picture() {
   route = SHOT.map ?? route; await Promise.all([engine(), load(route)]); start('up'); dress(); await model.warm(renderer, scene, camera);
   { // one frozen picture, for comparing levels
     renderer.setAnimationLoop(null); window.pose = shot => { const t0 = performance.now(), q = { s: 15, cam: 0, time: 0, level: 0, rain: false, v: 0, lights: 0, yaw: 0, ...shot }; $('menu').hidden = true; rain = q.rain; ctl.lights = q.lights; bus.place(q.s); bus.parked = false; traffic.all = []; traffic.fill(bus.s, true); if (q.near) for (const [kind, dir, gap] of q.near) traffic.add(kind, dir, bus.s + gap); cam = q.cam; preset = 3; ratio = 1; resize(); time = q.time; setLevel(q.level); gaze.yaw = q.yaw; gaze.drag = [0, 0, 0, 0]; clock = 20; snap = true;
-    while (world.update(bus.x, bus.z, 9e9)); const t1 = performance.now(); if (world.scenery) world.scenery.eager = true;
+    while (world.update(bus.x, bus.z, 9e9)); while (far?.update(bus.x, bus.z, scene.fog.far < 1100, q.low)); const t1 = performance.now(); if (world.scenery) world.scenery.eager = true;
     for (let i = 0; i < 8; i++) { bus.v = q.v; bus.step(1 / 60, { steer: autoSteer() }); traffic.update(1 / 60, bus); fleet.sync(traffic.all, q.time); model.setPeople(q.people ?? 20); model.setNear(q.full ?? cam === 1); ride.step(1 / 60, bus); model.sync(bus, { ...ctl, night: q.time === 2, brake: 0, throttle: 0, inside: cam === 1 }, 1 / 60, clock, ride, cam === 1 ? 1 : 1.3); snap = true; view(1 / 60); if (cam === 1) model.renderMirror(renderer, scene, camera); draw(1 / 60); clock += 1 / 60; }
       window.took = [Math.round(t1 - t0), Math.round(performance.now() - t1)]; // ms to build, ms to draw
     }; pose(SHOT); document.title = 'shot ready'; return;
   }
 }
-if (import.meta.env.DEV) window.game = { get bumps() { return bumps; }, get ride() { return ride; }, career, trip, get bus() { return bus; }, get foot() { return foot; }, toBus, get traffic() { return traffic; }, get map() { return map; }, get world() { return world; }, get duty() { return duty; }, result, fx, party, get stands() { return stands; }, crew, get figure() { return figure; }, setLevel, draw, set rain(v) { rain = v; setTime(time); }, set night(v) { setTime(v); }, get level() { return level; }, renderer, press, frame, camera, scene, input, drive, ctl, gaze, Sound, get model() { return model; }, get sound() { return sound; } };
+if (import.meta.env.DEV) window.game = { get far() { return far; }, get bumps() { return bumps; }, get ride() { return ride; }, career, trip, get bus() { return bus; }, get foot() { return foot; }, toBus, get traffic() { return traffic; }, get map() { return map; }, get world() { return world; }, get duty() { return duty; }, result, fx, party, get stands() { return stands; }, crew, get figure() { return figure; }, setLevel, draw, set rain(v) { rain = v; setTime(time); }, set night(v) { setTime(v); }, get level() { return level; }, renderer, press, frame, camera, scene, input, drive, ctl, gaze, Sound, get model() { return model; }, get sound() { return sound; } };
 const autoSteer = () => duty.auto(bus, { door: false }).steer;
 if (SHOT) picture();

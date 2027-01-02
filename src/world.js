@@ -5,8 +5,15 @@ import { material as cloth, queue } from './person.js';
 import { Scenery, surfaces } from './look.js';
 import { rng } from '../server/rules.js';
 import { gullies } from './effects.js';
+import { band } from './far.js';
 
 const COVER = ['#a39a58', '#4c6631', '#84884a', '#a09a56', '#98a04c', '#a08d6e', '#a98c66', '#ddd', '#7d7a5c', '#6f8450'].map(c => new THREE.Color(c)), CROP = ['#7f9a3e', '#a8a24e', '#8a6f4a', '#b5a35a', '#6c8f3a', '#99804f', '#8fa348'].map(c => new THREE.Color(c));
+// Colour of the land from satellite land cover, with the nearest four cells blended; fields get their own crop colour. `big`: the far land, past the edge of the cover data
+const DRY = COVER[0], GREEN = new THREE.Color('#6f8442'), T = new THREE.Color();
+export function landColour(m, x, z, c, big) {
+  const n = .5 + .25 * (Math.sin(x * .013 + Math.sin(z * .009) * 2) + Math.cos(z * .017 + Math.sin(x * .011) * 2)), kind = m.cover(x, z); c.copy(DRY).lerp(GREEN, n); if (!kind && !big) return c;
+  const e = 7.5; T.setRGB(0, 0, 0); for (const [a, b] of [[e, e], [e, -e], [-e, e], [-e, -e]]) { const q = m.cover(x + a, z + b) || (big ? 4 : 0); T.add(q === 4 ? CROP[Math.abs(Math.floor((x + a) / 47) * 31 + Math.floor((z + b) / 62) * 17) % CROP.length] : COVER[q] ?? DRY); } return c.lerp(T.multiplyScalar(.25), .78);
+}
 const CHUNK = 200, NEAR = 5, FAR = 25, VIEW = 1900;
 export { rng };
 export function texture(w, h, draw, repeat = true) {
@@ -310,14 +317,12 @@ export class World {
   chunk(cx, cz, cell) {
     const m = this.map, N = CHUNK / cell, W = N + 3, X = cx * CHUNK, Z = cz * CHUNK, drop = cell === FAR ? 1 : 0, H = new Float32Array(W * W);
     for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) H[j * W + i] = m.terrain(X + (i - 1) * cell, Z + (j - 1) * cell, cell) - drop;
-    const P = [], NR = [], U = [], C = [], I = [], v = new THREE.Vector3(), t = new THREE.Color(), c = new THREE.Color(), cover = COVER, crop = CROP, holes = cell === NEAR && m.mouths.some(s => { const p = m.at(s); return Math.hypot(p.x - X - 100, p.z - Z - 100) < 190; }), dry = new THREE.Color('#a39a58'), green = new THREE.Color('#6f8442'), rock = new THREE.Color('#77604c');
+    const P = [], NR = [], U = [], C = [], I = [], v = new THREE.Vector3(), c = new THREE.Color(), holes = cell === NEAR && m.mouths.some(s => { const p = m.at(s); return Math.hypot(p.x - X - 100, p.z - Z - 100) < 190; }), rock = new THREE.Color('#77604c');
     const put = (i, j, sink) => {
       const k = (j + 1) * W + i + 1, x = X + i * cell, z = Z + j * cell, y = H[k]; v.set(H[k - 1] - H[k + 1], 2 * cell, H[k - W] - H[k + W]).normalize();
       P.push(x, y - sink, z); NR.push(v.x, v.y, v.z); U.push(i * cell / 7, j * cell / 7);
-      const n = .5 + .25 * (Math.sin(x * .013 + Math.sin(z * .009) * 2) + Math.cos(z * .017 + Math.sin(x * .011) * 2));
-      const kind = m.cover(x, z); c.copy(dry).lerp(green, n); if (kind) { // satellite land cover, with the nearest four cells blended; fields get their own crop colour
-        const e = 7.5; t.setRGB(0, 0, 0); for (const [a, b] of [[e, e], [e, -e], [-e, e], [-e, -e]]) { const q = m.cover(x + a, z + b); t.add(q === 4 ? crop[Math.abs(Math.floor((x + a) / 47) * 31 + Math.floor((z + b) / 62) * 17) % crop.length] : cover[q] ?? dry); } c.lerp(t.multiplyScalar(.25), .78); }
-      c.lerp(rock, THREE.MathUtils.smoothstep(1 - v.y, .1, .32)); C.push(c.r, c.g, c.b);
+      landColour(m, x, z, c);
+      const r = THREE.MathUtils.smoothstep(1 - v.y, .1, .32); if (r) c.lerp(rock, r).multiplyScalar(1 - r * (1 - band(y))); C.push(c.r, c.g, c.b);
     };
     // Leave out the ground that would hang across a tunnel mouth.
     const hole = (i, j) => { const x = X + (i + .5) * cell, z = Z + (j + .5) * cell, q = m.legs(x, z)[0]; if (!q || q.d > q.half + 4.5 || !m.mouths.some(s => Math.abs(s - q.s) < 11)) return false; const y = [0, 1, W, W + 1].map(k => H[(j + 1) * W + i + 1 + k] - q.y); return Math.max(...y) > -.2 && Math.min(...y) < 10; };

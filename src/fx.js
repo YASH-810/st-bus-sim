@@ -56,7 +56,7 @@ export class Fx {
         #if LEVEL >= 4
         vec4 s=texture2D(tSoft,vUv); float lum=dot(c,vec3(.3,.6,.1)), ao=mix(1.,s.a,inside>.5?.45:1.); ao=mix(pow(ao,1.35),1.,smoothstep(.55,1.6,lum)); c*=mix(vec3(1.),vec3(ao)+(1.-ao)*c*.25,step(raw,.99999));
         #endif
-        float y=p.y+cam.y-floorY, f=raw>.99999||d>2600.?0.:(1.-exp(-max(0.,d-12.)*thick*exp(-clamp((y+cam.y-floorY)*.5,-20.,200.)*.012))); c=mix(c,haze,clamp(f,0.,.88)); // haze lies in the valley
+        float y=p.y+cam.y-floorY, f=raw>.99999?0.:(1.-smoothstep(700.,2600.,d))*(1.-exp(-max(0.,d-12.)*thick*exp(-clamp((y+cam.y-floorY)*.5,-20.,200.)*.012))); c=mix(c,haze,clamp(f,0.,.88)); // haze lies in the valley
         #if LEVEL >= 7
         c+=s.rgb;
         #endif
@@ -129,7 +129,7 @@ export class Fx {
       const d = this.down.material.uniforms, g = this.grow.material.uniforms; let src = this.main; this.chain.forEach((t, i) => { d.tIn.value = src.texture; d.d.value.set(1 / src.width, 1 / src.height); d.first.value = i ? 0 : 1; run(this.down, t); src = t; });
       for (let i = 3; i >= 0; i--) { g.tIn.value = src.texture; g.tBase.value = this.chain[i].texture; g.d.value.set(1 / src.width, 1 / src.height); run(this.grow, this.up[i]); src = this.up[i]; }
     }
-    f.prevVP.value.copy(this.prev); f.prevShift.value.copy(camera.position).sub(this.prevPos); f.blurOn.value = this.cut || f.prevShift.value.length() > 3 ? 0 : Math.min(1.2, .5 / 60 / Math.max(.004, c.dt)); this.cut = false; f.haze.value.copy(c.haze); f.inside.value = c.inside ? 1 : 0; f.thick.value = c.rain ? .0042 : .0008;
+    f.prevVP.value.copy(this.prev); f.prevShift.value.copy(camera.position).sub(this.prevPos); f.blurOn.value = this.cut || f.prevShift.value.length() > 3 ? 0 : Math.min(1.2, .5 / 60 / Math.max(.004, c.dt)); this.cut = false; f.haze.value.copy(c.haze); f.inside.value = c.inside ? 1 : 0; f.thick.value = c.rain ? .0042 : .00045;
     r.setRenderTarget(null); this.final.render(r); this.prev.copy(vp); this.prevPos.copy(camera.position);
   }
 }
