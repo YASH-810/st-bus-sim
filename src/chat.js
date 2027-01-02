@@ -7,6 +7,7 @@ export class Chat {
     this.party = party; this.mayType = mayType; this.bus = false; const form = $('write'), box = $('words');
     $('phrases').replaceChildren(...PHRASES.map(([mr, en], n) => { const b = document.createElement('button'), s = document.createElement('small'); b.type = 'button'; s.textContent = en; b.append(mr, s); b.onclick = () => { this.send({ n }); this.show(false); }; return b; }));
     $('whom').onclick = () => { this.bus = !this.bus; $('whom').textContent = this.bus ? 'To: my bus' : 'To: everyone'; };
+    addEventListener('pointerdown', e => { if (this.open && e.target.tagName === 'CANVAS') this.show(false); }); // on a phone the box covers its own button
     form.onsubmit = e => { e.preventDefault(); const text = box.value.trim(); if (text) this.send({ text }); box.value = ''; this.show(false); }; box.onkeydown = e => { if (e.key === 'Escape') this.show(false); e.stopPropagation(); };
   }
   send(m) { this.party.link?.send({ t: 'chat', bus: this.bus, ...m }); }
