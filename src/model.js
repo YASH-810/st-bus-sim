@@ -9,6 +9,7 @@ import { SEATS } from './seats.js';
 
 export const SIT = .73; // how far a seated figure's feet are raised, so that the hips meet the cushion
 
+const LEVEL = { y: 0, tilt: 0, roll: 0 }; // a body at rest
 const FONT = '"Nirmala UI","Noto Sans Devanagari",sans-serif';
 const label = (w, h, text, { bg, fg = '#111', size = .62, lines = 1, weight = 700 } = {}) => texture(w, h, g => {
   if (bg) { g.fillStyle = bg; g.fillRect(0, 0, w, h); }
@@ -201,7 +202,7 @@ export async function loadBus(url) {
       if (deco && !flowers) hang.add(flowers = garland()); if (flowers) flowers.visible = !!deco;
     };
   };
-  let spin = 0, squat = 0, doorAt = 0, wipe = 0, turn = 0, tick = 0; const at = new THREE.Vector3(); const lx = new THREE.Vector2();
+  let spin = 0, doorAt = 0, wipe = 0, turn = 0, tick = 0; const at = new THREE.Vector3(); const lx = new THREE.Vector2();
   return {
     root, body, dress: dresser(root, body), eye: new THREE.Vector3(-.74, 2.44, 6.1), mirrors,
     setNear(on) { if (on !== near) { near = on; for (const [q, full, few] of detail) q.setIndex(on ? full : few); } },
@@ -211,8 +212,8 @@ export async function loadBus(url) {
     friend() {
       const o = this.spare(), own = {}, get = n => o.getObjectByName(n), shell = get('flatBody'), gate = get('flatDoor'), rolls = wheels.map((w, i) => get('flatWheel' + i)), crowd = folk.map(f => f.clone()); shell.add(...crowd); let at = 0, roll = 0;
       o.traverse(m => { const n = m.material?.name; if (/^lamp(Left|Right|Head|Tail|Brake|Reverse)$/.test(n)) m.material = own[n] ??= m.material.clone(); }); const lit = (n, hex, v) => { own[n].emissive.set(hex); own[n].emissiveIntensity = v; };
-      return { root: o, body: shell, dress: dresser(o, shell), sync(b, f, dt, time) { // f = flags from room.js
-        o.position.set(b.x, b.y, b.z); o.rotation.set(-b.pitch, b.heading, 0); shell.rotation.z = b.roll; roll += b.v * dt / SPEC.tyre; rolls.forEach((q, i) => { q.rotation.x = roll; if (wheels[i].front) q.rotation.y = b.steer; });
+      return { root: o, body: shell, dress: dresser(o, shell), sync(b, f, dt, time, ride) { // f = flags from room.js, ride = where the springs are
+        o.position.set(b.x, b.y, b.z); o.rotation.set(-b.pitch, b.heading, 0); const r = ride?.pose(1.3) ?? LEVEL; shell.position.y = r.y; shell.rotation.set(-r.tilt, 0, b.roll + r.roll); roll += b.v * dt / SPEC.tyre; rolls.forEach((q, i) => { q.position.y = SPEC.tyre + (ride?.h[i] ?? 0); q.rotation.x = roll; if (wheels[i].front) q.rotation.y = b.steer; });
         at += Math.max(-dt * 1.3, Math.min(dt * 1.3, (f & 1) - at)); gate.rotation.y = -1.7 * at * at * (3 - 2 * at); const blink = time % .72 < .38; fill(crowd, b.aboard, b.taken);
         lit('lampLeft', '#ff8a00', f & 8 && blink ? 4 : 0); lit('lampRight', '#ff8a00', f & 16 && blink ? 4 : 0); lit('lampHead', '#fff2d2', f & 4 ? 4.4 : f & 2 ? 2.2 : 0); lit('lampTail', '#ff1a10', f & 6 ? 1.3 : 0); lit('lampBrake', '#ff1a10', f & 32 ? 4 : 0); lit('lampReverse', '#ffffff', f & 256 ? 2.5 : 0);
       } };
@@ -221,13 +222,13 @@ export async function loadBus(url) {
     setBoard(from, to) {
       card.map?.dispose(); card.map = texture(704, 216, (c, w, h) => { c.fillStyle = '#e6dcc2'; c.fillRect(0, 0, w, h); c.strokeStyle = '#6b5136'; c.lineWidth = 12; c.strokeRect(0, 0, w, h); c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#c4161c'; c.font = `800 104px ${FONT}`; c.fillText(from, w * .22, h * .54, w * .38); c.fillText(to, w * .73, h * .54, w * .48); c.fillStyle = '#1d3d9c'; c.font = `700 44px ${FONT}`; c.fillText('ते', w * .44, h * .6); }, false); card.needsUpdate = true;
     },
-    // c = controls: { door, lights 0-2, signal -1/0/1, wipers, brake, night }
-    sync(b, c, dt, time) {
+    // c = controls: { door, lights 0-2, signal -1/0/1, wipers, brake, night }. ride = the springs, k = how much of their movement to show
+    sync(b, c, dt, time, ride, k = 1) {
       root.position.set(b.x, b.y, b.z); root.rotation.set(-b.pitch, b.heading, 0);
-      squat += (THREE.MathUtils.clamp(b.accel, -5, 5) * .006 - squat) * Math.min(1, dt * 5);
+      const r = ride?.pose(k) ?? LEVEL;
       // Engine shake at idle, road shake at speed
-      const shake = .0006 + Math.min(.0012, Math.abs(b.v) * .00007); body.rotation.set(-squat + Math.sin(time * 31) * shake * .5, 0, b.roll + Math.sin(time * 23.7) * shake); body.position.y = Math.sin(time * 27) * shake * 2;
-      spin += b.v * dt / SPEC.tyre; for (const w of wheels) { w.o.rotation.x = spin; if (w.front) w.o.rotation.y = b.steer; }
+      const shake = .0006 + Math.min(.0012, Math.abs(b.v) * .00007); body.rotation.set(-r.tilt + Math.sin(time * 31) * shake * .5, 0, b.roll + r.roll + Math.sin(time * 23.7) * shake); body.position.y = r.y + Math.sin(time * 27) * shake * 2;
+      spin += b.v * dt / SPEC.tyre; wheels.forEach((w, i) => { w.o.position.y = SPEC.tyre + (ride?.h[i] ?? 0); w.o.rotation.x = spin; if (w.front) w.o.rotation.y = b.steer; });
       steering.rotation.z = -b.steer * 11;
       doorAt += Math.max(-dt * 1.3, Math.min(dt * 1.3, (c.door ? 1 : 0) - doorAt)); door.rotation.y = -1.7 * doorAt * doorAt * (3 - 2 * doorAt);
       if (c.wipers || wipe % 1 > .02) wipe += dt * .75; const sweep = (1 - Math.cos(wipe * 2 * Math.PI)) / 2; for (const w of wipers) w.rotation.z = .55 - 1.25 * sweep;

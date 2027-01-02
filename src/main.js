@@ -23,6 +23,8 @@ import { ROUTES } from './atlas.js';
 import { Falls, Puffs } from './effects.js';
 import { Chat } from './chat.js';
 import { Voice } from './voice.js';
+import { Ride, Road } from './ride.js';
+import { addBumps } from './bumps.js';
 
 // tools/shot.mjs opens the game with ?shot={...} to get the same picture every time.
 const SHOT = import.meta.env.DEV && JSON.parse(new URLSearchParams(location.search).get('shot')); if (SHOT) Math.random = rng(1);
@@ -135,7 +137,7 @@ function start(dir, slot = 0, near = 0, day = null) {
   const rand = day ? rng(day.seed) : Math.random, best = career.c.best[`${route}-${dir}`]; Object.assign(trip, { dir, day, hot: false, last: -1, run: party.live ? null : new Ghost(), ghost: !party.live && best ? new Ghost(best.track) : null }); career.fresh = [];
   world?.dispose(); const { json, heights } = data[route]; $('credit').textContent = json.attribution;
   map = new RouteMap(json, heights, dir === 'down'); cloud = json.mist ? json.mist.map(s => dir === 'down' ? map.length - s : s).sort((a, b) => a - b) : null; world = new World(scene, map); duty = new Duty(map, rand, fest(day?.day)?.crowd); duty.stops[0].s += slot * 13; // in a room the buses stand one behind the other
-  traffic = new Traffic(map, duty.stops, rand, low ? 8 : 12); world.addStops(duty.stops); stands?.close(); stands = new Stands(world.stops); falls = new Falls(world); if (party.live) traffic.all = []; traffic.keep = party.convoy ? 4 : 0; parkBuses(); world.setLevel(level); fx.cut = true; $('result').hidden = true; $('menu').classList.remove('fresh');
+  traffic = new Traffic(map, duty.stops, rand, low ? 8 : 12); world.addStops(duty.stops); stands?.close(); stands = new Stands(world.stops); falls = new Falls(world); if (party.live) traffic.all = []; traffic.keep = party.convoy ? 4 : 0; parkBuses(); bumps = new Road(map, duty.stops); ride = new Ride(bumps); traffic.bumps = bumps; addBumps(world, bumps); world.setLevel(level); fx.cut = true; $('result').hidden = true; $('menu').classList.remove('fresh');
   foot = null; crew.clear(); party.news = null; const k = duty.stops.findLastIndex((q, i) => q.s < near && i < duty.stops.length - 1); bus = new Bus(map, k > 0 ? duty.stops[k].s - 6.2 : 15 + slot * 13); if (k > 0) duty.join(k); bus.spec = career.c.look.bus ? OLD : SPEC; bus.parked = false; model.setBoard(map.places[0].mr, map.places.at(-1).mr); Object.assign(ctl, { door: false, signal: 0, wipers: false });
   auto = false; arrived = 0; Object.assign(input, { throttle: 0, brake: 0, steer: 0 }); world.update(bus.x, bus.z, 1500); snap = true;
 }
@@ -290,7 +292,7 @@ function drive(dt) {
     Object.assign(input, { throttle: 0, brake: 0, steer: 0 });
     const what = foot.step(dt, { turn: Math.max(-1, Math.min(1, held('KeyA', 'ArrowLeft') - held('KeyD', 'ArrowRight') - turn / LOCK * 1.6)), go: held('KeyW', 'ArrowUp') - held('KeyS', 'ArrowDown'), run: held('ShiftLeft', 'ShiftRight') }, seen(), doorOpen());
     if (what === 'out') { snap = true; if (party.aboard) stepOff(); else say('You are on the road. Hold Shift to run', 3); } if (what === 'shut') say(party.host ? Math.abs(party.host.v) < .3 ? 'The door is closed' : 'Wait for the stop' : 'Open the door first');
-  } else if (auto) { const road = traffic.help(bus, dt, duty.gap(bus)); honk = road.horn; Object.assign(input, duty.auto(bus, ctl, road)); }
+  } else if (auto) { const road = traffic.help(bus, dt, duty.gap(bus)); honk = road.horn; road.cap = Math.min(road.cap, bumps.cap(bus.s)); Object.assign(input, duty.auto(bus, ctl, road)); }
   else {
     const back = bus.gear < 0;
     input.throttle = toward(input.throttle, held('KeyW', 'ArrowUp'), dt * 2);
@@ -315,6 +317,22 @@ function drive(dt) {
   if (ctl.signal) { if (bus.steer * ctl.signal > .12) turned = true; else if (turned && bus.steer * ctl.signal < .03) ctl.signal = 0; }
 }
 
+// Wheels over holes, joints and speed breakers: what is heard, and what the passengers say
+let bumps = null, ride = null, knockAt = 0, cryAt = 0; const calm = matchMedia('(prefers-reduced-motion:reduce)');
+function jolt(b) {
+  for (const { kind, hard } of ride.hits) {
+    if (kind === 'breaker' && b === bus && !foot && hard > .75 && duty.aboard && clock > cryAt) { cryAt = clock + 20; say('“अहो, हळू!” Slow down at speed breakers'); if (!muted) sound?.speak('अहो, हळू!'); }
+    if (!sound || clock < knockAt) continue; knockAt = clock + .06;
+    if (kind === 'hole') { sound.thud(70, .3 * hard + .001, .12); sound.burst('bandpass', 2100, 4, .08 * hard + .001, .12); } else if (kind === 'joint') sound.thud(110, .14 * hard + .001, .06); else sound.thud(55, .3 * hard + .001, .2);
+  }
+}
+// A view from inside. The eye goes with the body, but the head keeps the picture two thirds steady; with reduced motion it stays with the road.
+const headA = new THREE.Vector3(), headB = new THREE.Vector3();
+function head(x, y, z, a, p) {
+  model.root.updateMatrixWorld(true); const still = calm.matches; (still ? model.root : model.body).localToWorld(camera.position.set(x, y, z)); headA.set(Math.sin(a) * Math.cos(p), Math.sin(p), Math.cos(a) * Math.cos(p));
+  headB.copy(headA).transformDirection(model.body.matrixWorld); headA.transformDirection(model.root.matrixWorld); look.copy(camera.position).add(still ? headA : headA.lerp(headB, .35));
+}
+
 let snap = true, eyeY = 1.08; const want = new THREE.Vector3(), aim = new THREE.Vector3(), look = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
 function view(dt) {
   const bus = seen();
@@ -324,17 +342,17 @@ function view(dt) {
   mood(Math.min(1, deep / 110), thick);
   if (foot && !(party.host && cam !== 1)) {
     fov = 68; const a = foot.heading - gaze.yaw, p = -.06 + gaze.pitch; up.set(0, 1, 0);
-    if (foot.inside) { model.root.updateMatrixWorld(true); eyeY = snap ? floorAt(foot.x) : eyeY + (floorAt(foot.x) - eyeY) * Math.min(1, dt * 9); const y = foot.seat >= 0 ? SIT + 1.58 : eyeY + 1.58 + Math.sin(foot.pace) * .012; model.body.localToWorld(camera.position.set(foot.x, y, foot.z)); model.body.localToWorld(look.set(foot.x + Math.sin(a), y + Math.sin(p), foot.z + Math.cos(a))); }
+    if (foot.inside) { eyeY = snap ? floorAt(foot.x) : eyeY + (floorAt(foot.x) - eyeY) * Math.min(1, dt * 9); const y = foot.seat >= 0 ? SIT + 1.58 : eyeY + 1.58 + Math.sin(foot.pace) * .012; head(foot.x, y, foot.z, a, p); }
     else if (cam === 1) { camera.position.set(foot.x, foot.y + 1.66, foot.z); look.set(foot.x + Math.sin(a), foot.y + 1.66 + Math.sin(p), foot.z + Math.cos(a)); }
     else {
       let d = 4.4; while (d > 1 && foot.blocked(bus, foot.x - Math.sin(a) * d, foot.z - Math.cos(a) * d)) d -= .3; // stay out of the bus and houses
       want.set(foot.x - Math.sin(a) * d, foot.y + 1.5 + d * .2 + gaze.pitch * 3, foot.z - Math.cos(a) * d); want.y = Math.max(want.y, (foot.ground(want.x, want.z) ?? foot.y) + .4); aim.set(foot.x, foot.y + 1.45, foot.z); camera.position.lerp(want, snap ? 1 : 1 - Math.exp(-dt * 9)); look.lerp(aim, snap ? 1 : 1 - Math.exp(-dt * 16));
     }
   } else if (cam === 1) {
-    fov = 70; model.root.updateMatrixWorld(true); model.body.localToWorld(camera.position.copy(model.eye));
+    fov = 70;
     // Look into the bend, as a driver does. Dragging turns the head.
     const a = bus.steer * .55 + gaze.yaw, p = -.17 + gaze.pitch;
-    look.set(model.eye.x + Math.sin(a) * Math.cos(p), model.eye.y + Math.sin(p), model.eye.z + Math.cos(a) * Math.cos(p)); model.body.localToWorld(look); up.set(0, 1, 0);
+    head(model.eye.x, model.eye.y, model.eye.z, a, p); up.set(0, 1, 0);
   } else if (cam === 0 || deep) { // the overhead view cannot see into a tunnel
     const a = bus.heading - gaze.yaw; want.set(bus.x - Math.sin(a) * 13, bus.y + 5.6 + gaze.pitch * 9, bus.z - Math.cos(a) * 13); if (!map.kindAt(bus.s - 13)) want.y = Math.max(want.y, map.terrain(want.x, want.z) + 1.5);
     const ahead = 2.3 + 4.7 * Math.max(0, Math.cos(gaze.yaw)); aim.set(bus.x + f[0] * ahead, bus.y + 1.9, bus.z + f[1] * ahead); const k = snap ? 1 : 1 - Math.exp(-dt * 5);
@@ -347,7 +365,7 @@ function view(dt) {
   if (level >= 3) { // move the shadow map in whole texels, so edges do not crawl
     sun.updateMatrixWorld(); sun.target.updateMatrixWorld(); const m = new THREE.Matrix4().lookAt(sun.position, sun.target.position, up.set(0, 1, 0)), r = m.clone().transpose(), t = 110 / sun.shadow.mapSize.x, q = new THREE.Vector3(who.x, bus.y, who.z).applyMatrix4(r), d = new THREE.Vector3(Math.round(q.x / t) * t - q.x, Math.round(q.y / t) * t - q.y, 0).applyMatrix4(m); sun.position.add(d); sun.target.position.add(d);
   }
-  if (level >= 8 && running) { const a = Math.min(1, Math.abs(bus.v) / 22) ** 2 * .012; camera.position.x += Math.sin(clock * 23) * a; camera.position.y += Math.sin(clock * 31 + 1) * a; }
+  if (level >= 8 && running && !calm.matches) { const a = Math.min(1, Math.abs(bus.v) / 22) ** 2 * .012; camera.position.x += Math.sin(clock * 23) * a; camera.position.y += Math.sin(clock * 31 + 1) * a; }
 }
 
 const setKey = (k, t, how = 'key') => { const b = document.querySelector(`[data-${how}=${k}] span`); if (b.textContent !== t) b.textContent = t; };
@@ -392,9 +410,9 @@ function frame(now) {
   party.walking = !!foot && !foot.inside; voice.talk(live && held('KeyY')); if (live) { slow = real > 1 / 32 && real < .5 ? slow + 1 : Math.max(0, slow - 1); if (slow > 90 && level && !chosen) { slow = 0; setLevel(0); } // the player did not ask for more, so drop the extras first
     else if (slow > 90 && ratio > .65) { ratio = Math.max(.65, ratio * .8); slow = 0; resize(); } drive(dt); hud(); }
   clock += live ? dt : 0; const state = { ...ctl, night: time === 2, brake: bus.parked ? 0 : input.brake, throttle: input.throttle, horn: live && !foot && (held('KeyH') || honk), rain: rain && !map.depth(seen().s), near: traffic.near, inside: cab() || indoors() };
-  party.tell(bus, ctl, { brake: state.brake, horn: state.horn, aboard: duty.aboard, away: !live, out: !!foot }); party.sync(dt, bus, model, low ? 2 : 4, clock + now / 1000);
+  party.tell(bus, ctl, { brake: state.brake, horn: state.horn, aboard: duty.aboard, away: !live, out: !!foot }); party.sync(dt, bus, model, low ? 2 : 4, clock + now / 1000, bumps);
   const at = seen(), h = party.host; if (h) Object.assign(state, { door: !!(h.flags & 1), lights: h.flags & 4 ? 2 : h.flags & 2 ? 1 : 0, signal: h.flags & 8 ? 1 : h.flags & 16 ? -1 : 0, brake: h.flags & 32 ? .5 : 0, horn: !!(h.flags & 64), throttle: h.accel > .1 ? .6 : 0 });
-  race(live ? dt : .001); fleet.sync(party.live ? [...party.drawn.filter(c => !c.near), ...traffic.all.filter(c => Math.hypot(c.x - at.x, c.z - at.z) < 750)] : traffic.all, time); model.setPeople(h ? h.aboard : duty.aboard, party.live ? party.taken(h ? party.aboard : party.room.you) : []); model.setNear(state.inside || !!foot); state.blink = model.sync(at, state, live ? dt : .001, clock); me(dt, live); voice.update(camera, state.rain); fall = falls.update(rain, clock, time, at.x, at.z); if (live) puffs.update(dt, at, model.root, { ...state, night: time, half: map.at(at.s).half }, camera, renderer.domElement.height);
+  race(live ? dt : .001); fleet.sync(party.live ? [...party.drawn.filter(c => !c.near), ...traffic.all.filter(c => Math.hypot(c.x - at.x, c.z - at.z) < 750)] : traffic.all, time); model.setPeople(h ? h.aboard : duty.aboard, party.live ? party.taken(h ? party.aboard : party.room.you) : []); model.setNear(state.inside || !!foot); if (live) { ride.step(dt, at); jolt(at); } state.blink = model.sync(at, state, live ? dt : .001, clock, ride, calm.matches ? .3 : state.inside ? 1 : 1.3); me(dt, live); voice.update(camera, state.rain); fall = falls.update(rain, clock, time, at.x, at.z); if (live) puffs.update(dt, at, model.root, { ...state, night: time, half: map.at(at.s).half }, camera, renderer.domElement.height);
   state.people = h ? h.aboard : duty.aboard; state.fall = fall; state.dark = time === 2 || map.depth(at.s) > 0; state.stand = Math.max(0, 1 - Math.min(...world.stops.map(q => Math.abs(q.s - at.s))) / 45) * (foot && !foot.inside ? 1 : .5); if (live) sound?.update(at, state);
   stands.step(live ? dt : .001, at.x, at.z, low ? 4 : 8, foot); world.update(at.x, at.z, 5, map.depth(at.s) > 900); view(dt); if (cab() && (!low || ++skip % 3 === 0)) model.renderMirror(renderer, scene, camera); draw(dt);
 }
@@ -411,11 +429,11 @@ async function picture() {
   { // one frozen picture, for comparing levels
     renderer.setAnimationLoop(null); window.pose = shot => { const t0 = performance.now(), q = { s: 15, cam: 0, time: 0, level: 0, rain: false, v: 0, lights: 0, yaw: 0, ...shot }; $('menu').hidden = true; rain = q.rain; ctl.lights = q.lights; bus.place(q.s); bus.parked = false; traffic.all = []; traffic.fill(bus.s, true); if (q.near) for (const [kind, dir, gap] of q.near) traffic.add(kind, dir, bus.s + gap); cam = q.cam; preset = 3; ratio = 1; resize(); time = q.time; setLevel(q.level); gaze.yaw = q.yaw; gaze.drag = [0, 0, 0, 0]; clock = 20; snap = true;
     while (world.update(bus.x, bus.z, 9e9)); const t1 = performance.now(); if (world.scenery) world.scenery.eager = true;
-    for (let i = 0; i < 8; i++) { bus.v = q.v; bus.step(1 / 60, { steer: autoSteer() }); traffic.update(1 / 60, bus); fleet.sync(traffic.all, q.time); model.setPeople(q.people ?? 20); model.setNear(q.full ?? cam === 1); model.sync(bus, { ...ctl, night: q.time === 2, brake: 0, throttle: 0, inside: cam === 1 }, 1 / 60, clock); snap = true; view(1 / 60); if (cam === 1) model.renderMirror(renderer, scene, camera); draw(1 / 60); clock += 1 / 60; }
+    for (let i = 0; i < 8; i++) { bus.v = q.v; bus.step(1 / 60, { steer: autoSteer() }); traffic.update(1 / 60, bus); fleet.sync(traffic.all, q.time); model.setPeople(q.people ?? 20); model.setNear(q.full ?? cam === 1); ride.step(1 / 60, bus); model.sync(bus, { ...ctl, night: q.time === 2, brake: 0, throttle: 0, inside: cam === 1 }, 1 / 60, clock, ride, cam === 1 ? 1 : 1.3); snap = true; view(1 / 60); if (cam === 1) model.renderMirror(renderer, scene, camera); draw(1 / 60); clock += 1 / 60; }
       window.took = [Math.round(t1 - t0), Math.round(performance.now() - t1)]; // ms to build, ms to draw
     }; pose(SHOT); document.title = 'shot ready'; return;
   }
 }
-if (import.meta.env.DEV) window.game = { career, trip, get bus() { return bus; }, get foot() { return foot; }, toBus, get traffic() { return traffic; }, get map() { return map; }, get world() { return world; }, get duty() { return duty; }, result, fx, party, get stands() { return stands; }, crew, get figure() { return figure; }, setLevel, draw, set rain(v) { rain = v; setTime(time); }, set night(v) { setTime(v); }, get level() { return level; }, renderer, press, frame, camera, scene, input, drive, ctl, gaze, Sound, get model() { return model; }, get sound() { return sound; } };
+if (import.meta.env.DEV) window.game = { get bumps() { return bumps; }, get ride() { return ride; }, career, trip, get bus() { return bus; }, get foot() { return foot; }, toBus, get traffic() { return traffic; }, get map() { return map; }, get world() { return world; }, get duty() { return duty; }, result, fx, party, get stands() { return stands; }, crew, get figure() { return figure; }, setLevel, draw, set rain(v) { rain = v; setTime(time); }, set night(v) { setTime(v); }, get level() { return level; }, renderer, press, frame, camera, scene, input, drive, ctl, gaze, Sound, get model() { return model; }, get sound() { return sound; } };
 const autoSteer = () => duty.auto(bus, { door: false }).steer;
 if (SHOT) picture();

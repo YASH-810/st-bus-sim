@@ -9,6 +9,7 @@ import { floorAt } from './walk.js';
 import { MID, NOSE } from './traffic.js';
 import { Convoy, Shared, blocking, passable } from './shared.js';
 import { SPEC } from './bus.js';
+import { Ride } from './ride.js';
 import { texture } from './world.js';
 
 const $ = id => document.getElementById(id), WHY = { none: 'There is no room with this code. Check it with your friend.', full: 'This room is full. 8 players is the most.', removed: 'The room leader removed you from this room.', lost: 'The connection was lost. Join again to come back.', moved: 'You opened this room in another tab.', bad: 'The room did not accept this player. Reload the page and try again.' };
@@ -98,7 +99,7 @@ export class Party {
   }
   // Friends as vehicles for traffic.js: { s, side, x, z ... } with the middle of the bus as the origin.
   // `eye` is the bus being looked at; when riding, the big model is the friend's bus and my own is put away.
-  sync(dt, bus, model, max, clockNow) {
+  sync(dt, bus, model, max, clockNow, road) {
     const now = clock(), was = this.list.filter(c => c.solid).map(c => ({ id: c.id, s: c.s })); this.list = []; this.drawn = []; this.hosts.clear(); if (!this.room) return; const you = this.room.you, eye = this.host ?? bus;
     for (const [id, q] of this.peers) {
       const o = q.at(now, dt); if (!o) continue; const sn = Math.sin(o.heading), cs = Math.cos(o.heading), far = Math.hypot(o.x - eye.x, o.z - eye.z), gap = Math.hypot(o.x - bus.x, o.z - bus.z), away = !!(o.flags & FLAG.away) || q.silent(now) > 5000; q.still = blocking(q.still, dt, { s: o.s + MID, v: o.v, door: o.flags & FLAG.door }, [...was, ...this.aboard || passable(this.blocked) ? [] : [{ s: bus.s + MID }]]); o.taken = this.taken(id);
@@ -113,7 +114,7 @@ export class Party {
     }
     if (this.aboard && !this.peers.has(this.aboard)) this.host = null;
     this.hosts.set(this.host ? this.aboard : you, model.body); this.list.sort((a, b) => a.far - b.far); this.drawn.sort((a, b) => a.far - b.far); let n = 0;
-    for (const c of this.drawn) if (n < max && c.far < 160) { const r = this.rigs[n] ??= model.friend(); if (!r.root.parent) this.scene.add(r.root); r.root.visible = c.near = true; r.dress(this.room.players.find(p => p.id === c.id)?.look); r.sync(c.o, c.o.flags ?? 0, dt, clockNow); this.hosts.set(c.id, r.body); n++; } for (; n < this.rigs.length; n++) this.rigs[n].root.visible = false;
+    for (const c of this.drawn) if (n < max && c.far < 160) { const r = this.rigs[n] ??= model.friend(); if (!r.root.parent) this.scene.add(r.root); r.root.visible = c.near = true; r.dress(this.room.players.find(p => p.id === c.id)?.look); if (c.q.ride?.road !== road) c.q.ride = new Ride(road); c.q.ride.step(dt, c.o); r.sync(c.o, c.o.flags ?? 0, dt, clockNow, c.q.ride); this.hosts.set(c.id, r.body); n++; } for (; n < this.rigs.length; n++) this.rigs[n].root.visible = false;
     for (const p of this.room.players) if (p.id !== you) this.person(p.id, now, dt, eye);
   }
   // One friend: at the wheel, somewhere in a bus, or on the road

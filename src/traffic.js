@@ -43,7 +43,7 @@ export class Traffic {
       // The bus that matters to this driver: the nearest one still to meet
       let B = null, near = Infinity; for (const b of buses) { const d = c.s - b.s, k = d > (c.dir < 0 ? 0 : -(c.len + b.len) / 2 - 2) ? Math.abs(d) : 1e6 + Math.abs(d); if (k < near) { near = k; B = b; } } B ??= { s: -1e6, side: 0, len: 0, wide: 0, v: 0 };
       const p = m.at(c.s), zone = m.zone[p.i]; let v0 = (KINDS[c.kind].v[zone] || KINDS[c.kind].v[0]) * c.want;
-      for (let k = 0; k < 45; k += 9) v0 = Math.min(v0, Math.sqrt(2 / Math.max(.002, m.bend(c.s + c.dir * k)) + 2.4 * k));
+      for (let k = 0; k < 45; k += 9) v0 = Math.min(v0, Math.sqrt(2 / Math.max(.002, m.bend(c.s + c.dir * k)) + 2.4 * k)); if (this.bumps) v0 = Math.min(v0, this.bumps.cap(c.s, c.dir, c.len / 2));
       // The nearest thing in the way
       let gap = 400, lead = 0, blocker = null; const file = c.dir < 0 && near < 220; // oncoming and a bus is near: single file, so there is room to wait at the edge
       const see = (o, side = c.side) => Math.abs(o.side - side) < (o.wide + c.wide) / 2 + .25;
@@ -78,7 +78,7 @@ export class Traffic {
   meet(dt, bus, gone, eye) {
     const m = this.map, mate = this.friends[0]; this.near = mate ? { far: mate.far, c: mate } : null; bus.hit = false;
     for (const c of this.all) {
-      const q = m.at(c.s, c.side), ahead = m.at(c.s + 2, c.side); Object.assign(c, { x: q.x, y: q.y - Math.max(0, c.side - q.half) * .07, z: q.z, heading: q.heading + (c.dir < 0 ? Math.PI : 0), pitch: Math.atan2(ahead.y - q.y, 2) * c.dir }); c.roll = (c.roll ?? 0) + c.v * dt;
+      const q = m.at(c.s, c.side), ahead = m.at(c.s + 2, c.side); Object.assign(c, { x: q.x, y: q.y - Math.max(0, c.side - q.half) * .07, z: q.z, heading: q.heading + (c.dir < 0 ? Math.PI : 0), pitch: Math.atan2(ahead.y - q.y, 2) * c.dir }); if (this.bumps) { const l = c.len * .3, f = this.bumps.feature(c.s + l * c.dir, c.side), r = this.bumps.feature(c.s - l * c.dir, c.side); c.y += (f + r) / 2; c.pitch += (f - r) / 2 / l; } c.roll = (c.roll ?? 0) + c.v * dt;
       const far = Math.hypot(c.x - eye.x, c.z - eye.z); if (!this.near || far < this.near.far) this.near = { far, c }; if (!gone && Math.hypot(c.x - bus.x, c.z - bus.z) < 14) this.touch(bus, c);
     }
   }
