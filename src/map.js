@@ -15,6 +15,7 @@ export class RouteMap {
     this.s = new Float64Array(n);
     for (let i = 1; i < n; i++) this.s[i] = this.s[i - 1] + Math.hypot(this.x[i] - this.x[i - 1], this.z[i] - this.z[i - 1]);
     this.length = this.s[n - 1];
+    this.from = new Int32Array(Math.ceil(this.length) + 1); for (let k = 0, i = 0; k < this.from.length; k++) { while (i < n - 2 && this.s[i + 1] <= k) i++; this.from[k] = i; } // the sample before each whole metre, for find()
     this.places = json.places.map(p => ({ ...p, s: this.s[reverse ? n - 1 - Math.round(p.s / json.step) : Math.round(p.s / json.step)] })).sort((a, b) => a.s - b.s);
     const flip = i => reverse ? n - 1 - i : i, here = s => this.s[flip(Math.min(n - 1, Math.round(s / json.step)))];
     this.stops = json.stops; this.signs = (json.signs ?? []).map(q => ({ ...q, s: here(q.s), side: reverse ? -q.side : q.side }));
@@ -39,7 +40,7 @@ export class RouteMap {
   key(x, z) { return Math.floor(x / HASH) * 100003 + Math.floor(z / HASH); }
   headingAt(i) { return this.head[i]; }
   // Index of the sample just before s, and the bend there
-  find(s) { let i = Math.max(0, Math.min(this.n - 2, Math.floor(s / this.length * (this.n - 1)))); while (i < this.n - 2 && this.s[i + 1] <= s) i++; while (i && this.s[i] > s) i--; return i; }
+  find(s) { let i = s > 0 ? this.from[Math.min(this.from.length - 1, Math.floor(s))] : 0; while (i < this.n - 2 && this.s[i + 1] <= s) i++; return i; }
   bend(s) { return Math.abs(this.curv[this.find(s)]); }
   // Point on the road at distance s. side > 0 is the driver's left.
   at(s, side = 0) {
@@ -63,11 +64,14 @@ export class RouteMap {
   cover(x, z) { const { x0, z0, cell, nx, nz } = this.grid, i = Math.round((x - x0) / cell), j = Math.round((z - z0) / cell); return this.json.cover && i >= 0 && j >= 0 && i < nx && j < nz ? this.json.cover[j * nx + i] : 0; }
   // Closest road position near index `hint`. The window stops it jumping to another hairpin leg.
   project(x, z, hint, win = 12) {
-    let best = { d: Infinity };
-    for (let i = Math.max(0, hint - win); i < Math.min(this.n - 1, hint + win); i++) {
-      const q = this.seg(x, z, i); if (q.d < best.d) best = q;
-    }
-    return best;
+    let best = -1, least = Infinity;
+    for (let i = Math.max(0, hint - win), end = Math.min(this.n - 1, hint + win); i < end; i++) { const d = this.off2(x, z, i); if (d < least) { least = d; best = i; } }
+    return best < 0 ? { d: Infinity } : this.seg(x, z, best);
+  }
+  // Distance to one piece of road, squared. Called millions of times, so it makes no object
+  off2(x, z, i) {
+    const ax = this.x[i], az = this.z[i], dx = this.x[i + 1] - ax, dz = this.z[i + 1] - az, t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz))), ex = x - ax - dx * t, ez = z - az - dz * t;
+    return ex * ex + ez * ez;
   }
   seg(x, z, i) {
     const ax = this.x[i], az = this.z[i], dx = this.x[i + 1] - ax, dz = this.z[i + 1] - az;
@@ -81,13 +85,14 @@ export class RouteMap {
     const cx = Math.floor(x / HASH), cz = Math.floor(z / HASH), ids = [];
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const h = this.hash.get((cx + a) * 100003 + cz + b); if (h) ids.push(...h); }
     ids.sort((a, b) => a - b);
-    const legs = []; let last = -99;
+    const legs = []; let last = -99, best = -1, least = Infinity;
     for (const i of ids) {
       if (i >= this.n - 1) continue;
-      const q = this.seg(x, z, i);
-      if (i - last > 5) legs.push(q); else if (q.d < legs.at(-1).d) legs[legs.length - 1] = q;
+      const d = this.off2(x, z, i);
+      if (i - last > 5) { if (best >= 0) legs.push(this.seg(x, z, best)); best = i; least = d; } else if (d < least) { best = i; least = d; }
       last = i;
     }
+    if (best >= 0) legs.push(this.seg(x, z, best));
     return legs.sort((a, b) => a.d - b.d);
   }
   ground(x, z) {
