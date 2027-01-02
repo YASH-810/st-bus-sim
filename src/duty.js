@@ -29,7 +29,7 @@ export class Duty {
       const s = i === 0 ? 21.2 : i === last ? map.length - 16 : siteFor(map, (up ? p.at : full - p.at) / full * map.length);
       return { ...p, s, due: this.start + (s - 21.2) / mps + i * DWELL, wait: i === last ? 0 : i ? 2 + (rand() * 5 | 0) : 9 + (rand() * 4 | 0), off: 0 };
     });
-    Object.assign(this, { rand, i: 0, phase: 'drive', time: 0, t: 0, aboard: 0, carried: 0, fares: 0, faults: {}, late: 0, done: false, called: false, usedAuto: false, hint: '', crew: null, pull: false, g: 0, calm: 0, was: {} });
+    Object.assign(this, { rand, i: 0, phase: 'drive', time: 0, t: 0, aboard: 0, carried: 0, fares: 0, faults: {}, late: 0, done: false, called: false, usedAuto: false, hint: '', crew: null, pull: false, hold: '', g: 0, calm: 0, was: {} });
   }
   get stop() { return this.stops[this.i]; }
   get now() { return this.start + this.time; }
@@ -42,6 +42,13 @@ export class Duty {
   // A friend as conductor: gives the double bell and the tickets. Nobody's own conductor does both.
   hire(name) { if (!name) { if (this.crew) this.crew.gone = true; } else this.crew = { asked: 0, right: 0, wrong: 0, ...this.crew, name, gone: false }; }
   ticket(ok) { const c = this.crew; if (c && c.right + c.wrong < c.asked) c[ok ? 'right' : 'wrong']++; }
+  // The whole duty as numbers, for a friend who takes the wheel (the same road, so the same stops)
+  give() { return [this.i, this.time, this.aboard, this.carried, this.fares, this.late, ...Object.keys(FAULTS).map(k => this.faults[k] ?? 0), ...this.stops.flatMap(q => [q.wait, q.off])]; }
+  take(v) {
+    const n = Object.keys(FAULTS).length, ok = v?.length === 6 + n + this.stops.length * 2 && v.every(x => Number.isFinite(x) && x >= (x === v[5] ? -1e5 : 0)) && this.stops[v[0]]; if (!ok) return false;
+    [this.i, this.time, this.aboard, this.carried, this.fares, this.late] = v; this.faults = {}; Object.keys(FAULTS).forEach((k, i) => { if (v[6 + i]) this.faults[k] = v[6 + i]; }); this.stops.forEach((q, i) => { q.wait = v[6 + n + i * 2]; q.off = v[7 + n + i * 2]; });
+    Object.assign(this, { phase: 'drive', t: 0, done: false, called: true, pull: false, was: {} }); return true;
+  }
   get crewScore() { const c = this.crew; return c?.asked ? Math.round((this.score + 100 * c.right / c.asked) / 2) : null; }
   // Returns what happened, for sound, people and messages: { bell }, { say }, { board }, { alight }, { done }
   update(dt, bus, door) {
@@ -67,7 +74,8 @@ export class Duty {
       }
     } else if (sp > .5) { this.fault('bell'); this.next(); }
     else if (door) { this.hint = 'All aboard: close the door'; this.t = 0; this.pull = false; }
-    else { const friend = this.crew && !this.crew.gone; this.hint = friend ? `Wait for ${this.crew.name}’s double bell` : 'Wait for the double bell'; if (friend ? this.pull || this.t > 30 : this.t > 1.2) { this.pull = false; this.next(); out.push({ bell: 2 }, { say: 'Double bell: you can go', speak: 'चला, जाऊ द्या' }); } }
+    else if (this.hold && this.t < 60) this.hint = `Convoy: wait for ${this.hold}, leave together`;
+    else { const friend = this.crew && !this.crew.gone; this.hint = friend ? `Wait for ${this.crew.name}’s double bell` : 'Wait for the double bell'; if (friend ? this.pull || this.t > (this.hold ? 90 : 30) : this.t > 1.2) { this.pull = false; this.next(); out.push({ bell: 2 }, { say: 'Double bell: you can go', speak: 'चला, जाऊ द्या' }); } }
 
     once('door', door && sp > 1.4); once('hit', !!bus.hit); once('scrape', bus.scrape > 0 && sp > 1);
     // Comfort counts only with people aboard, and at most once every 4 seconds.

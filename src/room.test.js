@@ -9,7 +9,7 @@ import { RouteMap } from './map.js';
 import { Bus, autopilot } from './bus.js';
 import { Duty } from './duty.js';
 import { Peer, pack } from './room.js';
-import { cleanName, cleanRoute, cleanState } from '../server/rules.js';
+import { cleanCars, cleanName, cleanRoute, cleanState } from '../server/rules.js';
 
 const wait = ms => new Promise(r => setTimeout(r, ms)), good = pack({ t: 1e12, x: 1, y: 2, z: 3, heading: 0, v: 5, steer: 0, pitch: 0, roll: 0, s: 10, side: 1, flags: 0, aboard: 3, run: 1 });
 
@@ -29,7 +29,8 @@ test('a friend’s bus glides over late, uneven and lost messages, and stops whe
 
 test('only sensible names, roads and positions get through', () => {
   assert.equal(cleanName('  <b>Amit\u202e\n  Patil</b> and a long tail'), 'bAmit Patil/b an'); assert.equal(cleanName(''), 'Driver'); assert.equal(cleanName('अमित'), 'अमित');
-  assert.equal(cleanRoute({ map: '../x', dir: 'up' }), null); assert.ok(cleanState(good)); for (const bad of [null, [], [...good, 1], good.map((v, i) => i === 5 ? 90 : v), good.map((v, i) => i === 1 ? 'x' : v), good.map((v, i) => i === 1 ? null : v)]) assert.equal(cleanState(bad), null);
+  assert.ok(cleanCars([1, 5, 100.5, -2, 9])); assert.ok(cleanCars([])); for (const bad of [null, 'x', [1, 2], [1, 5, 100, -2, '9'], [1, 64, 1, 1, 1], [1.5, 5, 1, 1, 1], Array(305).fill(1)]) assert.equal(cleanCars(bad), null);
+  assert.equal(cleanRoute({ map: '../x', dir: 'up' }), null); assert.deepEqual(cleanRoute({ map: 'missing-link', dir: 'up', convoy: 1, x: 2 }), { map: 'missing-link', dir: 'up', convoy: true }); assert.ok(cleanState(good)); for (const bad of [null, [], [...good, 1], good.map((v, i) => i === 5 ? 90 : v), good.map((v, i) => i === 1 ? 'x' : v), good.map((v, i) => i === 1 ? null : v)]) assert.equal(cleanState(bad), null);
 });
 
 test('room server: 8 robots, a full room, a lost line, a new leader, a removed player and an end', { timeout: 90e3 }, async () => {
@@ -50,6 +51,10 @@ test('room server: 8 robots, a full room, a lost line, a new leader, a removed p
     await wait(1100); const ride = (r, bus, seat) => r.send({ t: 'ride', bus, seat }), of = id => back.room.players.find(p => p.id === id).ride; ride(all[1], 1, 0); await wait(100); ride(all[2], 1, 0); ride(all[3], 1, 7); await wait(100); ride(all[5], 1, 7); ride(all[6], 1, 99); ride(all[6], 77, -1); await wait(300);
     assert.deepEqual(of(2), { bus: 1, seat: 0 }); assert.deepEqual(all[2].denied, ['crew']); assert.deepEqual(of(4), { bus: 1, seat: 7 }); assert.deepEqual(all[5].denied, ['seat']); assert.equal(of(7), null);
     all[1].send({ t: 'say', k: 'bell', v: [1, 'x'] }); back.send({ t: 'say', k: 'want', v: [3, 20] }); all[6].send({ t: 'say', k: 'door' }); all[1].send({ t: 'say', k: 'hack' }); await wait(300); assert.deepEqual(back.said, [{ t: 'say', from: 2, k: 'bell', v: [1, 0] }]); assert.deepEqual(all[3].said.map(m => m.v), [[3, 20]]); assert.equal(all[6].said.length, 0);
+    // Traffic reaches everyone else as sent, and the driver can give the wheel only to someone in that bus
+    const cars = []; all[6].ws.addEventListener('message', e => { const m = JSON.parse(e.data); if (m.t === 'cars') cars.push(m); }); back.send({ t: 'cars', run: 1, c: [7, 5, 900.5, -2, 9] }); back.send({ t: 'cars', run: 1, c: ['x'] }); await wait(300); assert.deepEqual(cars, [{ t: 'cars', id: 1, run: 1, c: [7, 5, 900.5, -2, 9] }]);
+    back.send({ t: 'swap', id: 7 }); all[1].send({ t: 'swap', id: 4 }); await wait(200); assert.equal(of(1), null); back.send({ t: 'swap', id: 4 }); await wait(200); assert.deepEqual([of(1), of(2), of(4)], [{ bus: 4, seat: 7 }, { bus: 4, seat: 0 }, null], 'the driver takes the seat, the conductor stays');
+    all[3].send({ t: 'swap', id: 1 }); await wait(200); assert.deepEqual([of(1), of(2), of(4)], [null, { bus: 1, seat: 0 }, { bus: 1, seat: 7 }], 'and back again');
     back.send({ t: 'open', yes: false }); back.send({ t: 'off', id: 4 }); await wait(300); assert.equal(of(4), null); ride(all[3], 1, -1); await wait(200); assert.deepEqual(all[3].denied, ['shut']);
     await wait(1100); back.send({ t: 'kick', id: 5 }); await wait(400); assert.equal(all[4].no, 'removed'); assert.equal((await robot('GHATSS', 'R5', key(5))).no, 'removed'); assert.equal(back.room.players.length, 7);
     all[7].ws.close(4002); await wait(300); assert.equal(back.room.players.length, 6, 'pressing Leave frees the place at once');

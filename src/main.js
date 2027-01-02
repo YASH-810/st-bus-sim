@@ -89,8 +89,14 @@ function getDown() {
 // My place in a friend's bus changed: the room has agreed, or the driver put me down
 function rode(mine, was) {
   if (!mine) { if (foot?.inside && party.aboard && party.aboard !== party.room.you) say('The driver asks you to get down at the next stop', 4); crew.clear(); return; }
-  if (!was || was.bus !== mine.bus) { foot ??= new Walker(map, world.solids); foot.board(); cam = 1; snap = true; crew.clear(); say(`You are in ${party.room.players.find(p => p.id === mine.bus)?.name}’s bus. Press B at a seat, J to be conductor`, 5); }
+  if (!was || was.bus !== mine.bus) { if (!foot) bus.place(Math.max(29, bus.s - 14)); foot ??= new Walker(map, world.solids); foot.board(); cam = 1; snap = true; crew.clear(); say(`You are in ${party.room.players.find(p => p.id === mine.bus)?.name}’s bus. Press B at a seat, J to be conductor`, 5); }
+  if (!running) show(true);
   if (mine.seat > 0) foot.sit(mine.seat); else if (foot.seat > 0) foot.stand(); if (mine.seat === 0 && was?.seat !== 0) say('You are the conductor. T: door, J: bell, and give the tickets', 5); gaze.yaw = gaze.pitch = 0;
+}
+// The driver gave me the wheel: my own bus takes the place of that one, with its people and its duty
+function takeWheel() {
+  const h = party.host, v = party.duty; party.duty = null; foot = null; crew.clear(); party.news = null; party.aboard = 0; party.host = null; auto = false; snap = true; if (!h) return;
+  bus.place(h.s); Object.assign(bus, { x: h.x, y: h.y, z: h.z, heading: h.heading, side: h.side }); ctl.door = !!(h.flags & 1); if (!duty.take(v)) duty.join(Math.max(0, duty.stops.findIndex(q => q.s > h.s + 2))); arrived = 0; if (!running) show(true); say(`${party.name(h.id)} gave you the wheel. P: parking brake`, 5);
 }
 function stepOff() { crew.clear(); party.out(); snap = true; say('You are on the road. R brings your own bus here', 4); }
 const bring = () => { // my own bus comes to where I am, behind any friends' buses there
@@ -100,7 +106,7 @@ const bring = () => { // my own bus comes to where I am, behind any friends' bus
 const PHASE = ['drive', 'serve', 'ready'];
 function said(from, k, v) {
   if (from === party.crew?.id) { if (k === 'door') press('KeyT', true); if (k === 'bell') { if (duty.phase === 'ready' && !ctl.door) duty.pull = true; else { sound?.bell(1); party.say('rang', 1); say(`${party.crew.name} rang the bell: stop`, 2); } } if (k === 'gave') duty.ticket(!!v[0]); return; }
-  if (from !== party.aboard) return; if (k === 'rang') sound?.bell(v[0] === 2 ? 2 : 1); if (k === 'want' && duty.stops[v[0]]) crew.want(v[0], v[1]); if (k === 'duty' && duty.stops[v[0]]) party.news = { i: v[0], phase: PHASE[v[1]] ?? 'drive', now: v[2], due: v[3], aboard: v[4] };
+  if (from !== party.aboard) return; if (k === 'wheel') party.duty = v; if (k === 'rang') sound?.bell(v[0] === 2 ? 2 : 1); if (k === 'want' && duty.stops[v[0]]) crew.want(v[0], v[1]); if (k === 'duty' && duty.stops[v[0]]) party.news = { i: v[0], phase: PHASE[v[1]] ?? 'drive', now: v[2], due: v[3], aboard: v[4] };
   if (k === 'end') say(`Last stop. Driver ${v[0]} / 100${v[1] >= 0 ? `, tickets ${v[2]} of ${v[3]}, crew score ${v[1]}` : ''}`, 8);
 }
 const crew = new Conductor({ give: ok => party.say('gave', ok ? 1 : 0), say: t => say(t, 1.6), speak: t => muted || sound?.speak(t), stops: () => duty.stops, next: () => party.news?.i ?? 0 });
@@ -116,13 +122,13 @@ async function load(name) { // a route is fetched the first time it is chosen
 function start(dir, slot = 0, near = 0) {
   world?.dispose(); const { json, heights } = data[route]; $('credit').textContent = json.attribution;
   map = new RouteMap(json, heights, dir === 'down'); world = new World(scene, map); duty = new Duty(map); duty.stops[0].s += slot * 13; // in a room the buses stand one behind the other
-  traffic = new Traffic(map, duty.stops, Math.random, low ? 8 : 12); world.addStops(duty.stops); stands?.close(); stands = new Stands(world.stops); parkBuses(); world.setLevel(level); fx.cut = true; $('result').hidden = true;
+  traffic = new Traffic(map, duty.stops, Math.random, low ? 8 : 12); world.addStops(duty.stops); stands?.close(); stands = new Stands(world.stops); if (party.live) traffic.all = []; traffic.keep = party.convoy ? 4 : 0; parkBuses(); world.setLevel(level); fx.cut = true; $('result').hidden = true;
   foot = null; crew.clear(); party.news = null; const k = duty.stops.findLastIndex((q, i) => q.s < near && i < duty.stops.length - 1); bus = new Bus(map, k > 0 ? duty.stops[k].s - 6.2 : 15 + slot * 13); if (k > 0) duty.join(k); bus.parked = false; model.setBoard(map.places[0].mr, map.places.at(-1).mr); Object.assign(ctl, { door: false, signal: 0, wipers: false });
   auto = false; arrived = 0; Object.assign(input, { throttle: 0, brake: 0, steer: 0 }); world.update(bus.x, bus.z, 1500); snap = true;
 }
 // Friends' room: the leader's choice of road and sky starts the same drive for everyone
-const party = new Party(scene, { tell: t => say(t, 3), ride: rode, say: said, sky: q => { if (q.time !== time || q.rain !== rain) { rain = q.rain; setTime(q.time); } },
-  end: () => { if (traffic) traffic.all = []; if (foot?.inside) foot = null; crew.clear(); },
+const party = new Party(scene, { tell: t => say(t, 3), ride: rode, wheel: takeWheel, give: () => duty.give(), say: said, sky: q => { if (q.time !== time || q.rain !== rain) { rain = q.rain; setTime(q.time); } },
+  end: () => { if (traffic) { traffic.friends = []; traffic.keep = 0; } if (duty) duty.hold = ''; if (foot?.inside) foot = null; crew.clear(); },
   start: async r => { const mine = party.run; party.note('Loading the road…'); try { await Promise.all([ready, load(r.map), new Promise(ok => setTimeout(ok, 300))]); if (!party.live || party.run !== mine) return; route = r.map; map = new RouteMap(data[route].json, data[route].heights, r.dir === 'down'); party.begin(map); start(r.dir, party.slot, party.ahead()); party.panel(); show(true); } catch (e) { party.note('Could not load the road. Leave the room and join again.'); throw e; } } });
 const skyLocked = () => party.live && !party.lead;
 // Phones: full screen and sideways. Must be called straight from a tap. iPhones refuse both, so #turn asks the player instead.
@@ -166,7 +172,7 @@ addEventListener('blur', () => keys.clear());
 document.addEventListener('visibilitychange', () => { if (document.hidden && running) show(false); if (!document.hidden) party.link && !party.link.done && party.link.check(); });
 for (const b of document.querySelectorAll('[data-key]')) b.onclick = () => { press(b.dataset.key); b.blur(); };
 for (const b of document.querySelectorAll('[data-dir]')) b.onclick = async () => {
-  if (party.live) { if (!party.lead) return party.note('The room leader chooses the road.'); sideways(); return void party.link.send({ t: 'go', route: { map: b.dataset.map, dir: b.dataset.dir } }); }
+  if (party.live) { if (!party.lead) return party.note('The room leader chooses the road.'); sideways(); return void party.link.send({ t: 'go', route: { map: b.dataset.map, dir: b.dataset.dir, convoy: party.wish } }); }
   sideways();
   const note = b.querySelector('small'), was = note.textContent, all = document.querySelectorAll('[data-dir]'); for (const q of all) q.disabled = true;
   try { if (!data[b.dataset.map]) { note.textContent = 'Loading the road…'; await load(b.dataset.map); } note.textContent = was; route = b.dataset.map; start(b.dataset.dir); show(true); } catch { note.textContent = 'Could not load. Check your connection and try again'; }
@@ -191,7 +197,8 @@ const held = (...k) => k.some(x => keys.has(x)) ? 1 : 0, toward = (v, t, d) => v
 const doorway = new THREE.Vector3();
 function result() {
   const d = duty, n = d.score, late = Math.round(d.late / 60), word = n >= 90 ? 'शाब्बास! Excellent duty' : n >= 70 ? 'Good duty' : n >= 50 ? 'Fair duty' : 'The depot manager wants a word';
-  const rows = [['Passengers carried', d.carried], ['Fares collected', '₹' + d.fares], ['Arrival', late > 0 ? `${late} min late` : 'On time'], ...(d.crew?.asked ? [[`Tickets by ${d.crew.name}`, `${d.crew.right} of ${d.crew.asked} right`], ['Crew score', `${d.crewScore} / 100`]] : []), ...Object.entries(d.faults).map(([k, c]) => [FAULTS[k][0], `${c} × −${FAULTS[k][1]}`])];
+  const together = party.convoy?.score(party.drivers(bus), map.length);
+  const rows = [...(together >= 0 && together !== null ? [['Convoy score', `${together} / 100`]] : []), ['Passengers carried', d.carried], ['Fares collected', '₹' + d.fares], ['Arrival', late > 0 ? `${late} min late` : 'On time'], ...(d.crew?.asked ? [[`Tickets by ${d.crew.name}`, `${d.crew.right} of ${d.crew.asked} right`], ['Crew score', `${d.crewScore} / 100`]] : []), ...Object.entries(d.faults).map(([k, c]) => [FAULTS[k][0], `${c} × −${FAULTS[k][1]}`])];
   $('result').replaceChildren(...[['h2', `${d.usedAuto ? 'Auto driver helped: ' : ''}${n} / 100`], ['b', word], ...rows.map(r => ['p', r.join(': ')])].map(([tag, text]) => Object.assign(document.createElement(tag), { textContent: text }))); $('result').hidden = false;
 }
 let lastHost = null, newsAt = 0, stands = null;
@@ -212,8 +219,9 @@ function drive(dt) {
     if (back && input.brake) input.throttle = 0;
   }
   const n = Math.ceil(dt * 90); for (let i = 0; i < n; i++) bus.step(dt / n, input);
-  if (!auto || foot) honk = false; if (party.live) { if (traffic.share(bus, party.list) && Math.abs(bus.v) > .3) say('You bumped a friend’s bus', 1.5); for (const c of party.list) if (c.toot) sound?.toot('bus', c.far); } else traffic.update(dt, bus, { horn: honk || !!held('KeyH'), foot: foot && !foot.inside ? foot : null, merging: ctl.signal < 0 || map.yard(bus.s) > 0 && bus.v > .5 });
-  if (traffic.toot) sound?.toot(traffic.toot.kind, Math.hypot(traffic.toot.x - bus.x, traffic.toot.z - bus.z));
+  if (!auto || foot) honk = false; const how = { horn: honk || !!held('KeyH') && !foot, foot: foot && !foot.inside ? foot : null, merging: ctl.signal < 0 || map.yard(bus.s) > 0 && bus.v > .5 };
+  if (party.live) { if (traffic.share(bus, party.list) && Math.abs(bus.v) > .3) say('You bumped a friend’s bus', 1.5); for (const c of party.list) if (c.toot) sound?.toot('bus', c.far); party.road(dt, traffic, bus, ctl.door, how); duty.hold = party.convoy && !duty.i ? party.waiting() : ''; } else traffic.update(dt, bus, how);
+  if (traffic.toot) sound?.toot(traffic.toot.kind, Math.hypot(traffic.toot.x - seen().x, traffic.toot.z - seen().z));
   duty.hire(party.crew?.name); if (party.live && !party.host && party.riders(party.room.you).length && clock > newsAt) { newsAt = clock + 1; party.say('duty', duty.i, PHASE.indexOf(duty.phase), duty.now, duty.stop.due, duty.aboard); }
   if (!party.host) for (const e of duty.update(dt, bus, ctl.door)) { // my own duty waits while I ride with a friend
     if (e.bell) party.say('rang', e.bell); if (e.board !== undefined && party.crew) party.say('want', e.to, e.fare); if (e.done) { const c = duty.crew; party.say('end', duty.score, duty.crewScore ?? -1, c?.right ?? 0, c?.asked ?? 0); }
@@ -260,7 +268,8 @@ function view(dt) {
 }
 
 const seatKey = document.querySelector('[data-key=KeyB]'), set2 = t => { if (seatKey.textContent !== t) seatKey.textContent = t; }, setKey = (k, t, how = 'key') => { const b = document.querySelector(`[data-${how}=${k}]`); if (b.textContent !== t) b.textContent = t; };
-const friends = () => { if (party.host) return `With ${party.host.name}${party.ride?.seat === 0 ? ', you are the conductor' : ''}`; const mates = party.riders(party.room?.you).map(p => p.name + (p.ride.seat ? '' : ' (conductor)')); if (mates.length) return `With you: ${mates.join(', ')}`; const n = party.list.find(c => !c.rides), far = n && (n.far > 950 ? (n.far / 1000).toFixed(1) + ' km' : Math.round(n.far / 10) * 10 + ' m'); return n ? `${n.q.name}: ${far} ${n.s > bus.s ? 'ahead' : 'behind'}` : `Room ${party.link.code}: no friends here yet`; };
+const near5 = n => Math.round(n / 5) * 5 + ' m', PAIR = { close: (n, g) => `too close to ${n}, ${Math.max(0, Math.round(g))} m`, far: (n, g) => `catch up with ${n}, ${near5(g)}`, good: (n, g, back) => `${n} ${near5(g)} ${back ? 'behind' : 'ahead'}`, wait: (n, g) => `${n} is ${near5(g)} behind, slow down` };
+const friends = () => { if (party.convoy && party.pair && !party.host) { const q = party.pair; return `Convoy ${party.convoy.keeping}%: ${PAIR[q.word](party.name(q.ahead ?? q.behind), q.gap, q.behind)}`; } if (party.host) return `With ${party.host.name}${party.ride?.seat === 0 ? ', you are the conductor' : ''}`; const mates = party.riders(party.room?.you).map(p => p.name + (p.ride.seat ? '' : ' (conductor)')); if (mates.length) return `With you: ${mates.join(', ')}`; const n = party.list.find(c => !c.rides), far = n && (n.far > 950 ? (n.far / 1000).toFixed(1) + ' km' : Math.round(n.far / 10) * 10 + ' m'); return n ? `${n.q.name}: ${far} ${n.s > bus.s ? 'ahead' : 'behind'}` : `Room ${party.link.code}: no friends here yet`; };
 function hud() {
   const bus = seen(), h = party.host, D = h ? { stop: duty.stops[party.news?.i ?? 0], now: party.news?.now ?? 0, aboard: party.news?.aboard ?? 0 } : duty, next = D.stop, left = Math.max(0, h ? party.news?.i ? duty.gap.call({ stop: next }, h) : 0 : duty.gap(bus)), set = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; };
   set('place', `${next.mr} ${next.name}`); set('friends', party.live ? friends() : ''); set('dist', left > 950 ? (left / 1000).toFixed(1) + ' km' : Math.round(left / 5) * 5 + ' m');
@@ -297,7 +306,7 @@ function frame(now) {
   clock += live ? dt : 0; const state = { ...ctl, night: time === 2, brake: bus.parked ? 0 : input.brake, throttle: input.throttle, horn: live && !foot && (held('KeyH') || honk), rain: rain && !map.depth(seen().s), near: traffic.near, inside: cab() || indoors() };
   party.tell(bus, ctl, { brake: state.brake, horn: state.horn, aboard: duty.aboard, away: !live, out: !!foot }); party.sync(dt, bus, model, low ? 2 : 4, clock + now / 1000);
   const at = seen(), h = party.host; if (h) Object.assign(state, { door: !!(h.flags & 1), lights: h.flags & 4 ? 2 : h.flags & 2 ? 1 : 0, signal: h.flags & 8 ? 1 : h.flags & 16 ? -1 : 0, brake: h.flags & 32 ? .5 : 0, horn: !!(h.flags & 64), throttle: h.accel > .1 ? .6 : 0 });
-  fleet.sync(party.live ? party.drawn.filter(c => !c.near) : traffic.all, time); model.setPeople(h ? h.aboard : duty.aboard, party.live ? party.taken(h ? party.aboard : party.room.you) : []); model.setNear(state.inside || !!foot); state.blink = model.sync(at, state, live ? dt : .001, clock); me(dt, live); if (live) sound?.update(at, state);
+  fleet.sync(party.live ? [...party.drawn.filter(c => !c.near), ...traffic.all.filter(c => Math.hypot(c.x - at.x, c.z - at.z) < 750)] : traffic.all, time); model.setPeople(h ? h.aboard : duty.aboard, party.live ? party.taken(h ? party.aboard : party.room.you) : []); model.setNear(state.inside || !!foot); state.blink = model.sync(at, state, live ? dt : .001, clock); me(dt, live); if (live) sound?.update(at, state);
   stands.step(live ? dt : .001, at.x, at.z, low ? 4 : 8, foot); world.update(at.x, at.z, 5, map.depth(at.s) > 900); view(dt); if (cab() && (!low || ++skip % 3 === 0)) model.renderMirror(renderer, scene, camera); draw(dt);
 }
 function draw(dt) {

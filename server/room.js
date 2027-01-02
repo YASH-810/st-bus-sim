@@ -1,9 +1,9 @@
 // Friends' rooms. Each room is one Durable Object: it knows who is in, who leads and which road, and passes positions on.
-// Messages are JSON. In: hi, at (bus), me (person), ride, open, off, say, go, sky, kick. Out: room, at, me, say, deny, no.
+// Messages are JSON. In: hi, at (bus), me (person), cars (traffic), ride, swap (the wheel), open, off, say, go, sky, kick. Out: room, at, me, cars, say, deny, no.
 import { DurableObject } from 'cloudflare:workers';
-import { CODE, MAX, SAY, cleanName, cleanRide, cleanRoute, cleanSky, cleanState } from './rules.js';
+import { CODE, MAX, SAY, cleanCars, cleanName, cleanRide, cleanRoute, cleanSky, cleanState } from './rules.js';
 
-const KEEP = 60e3, SILENT = 150e3, RATE = 25; // ms a lost player's place is kept, ms before a silent line is cut, messages a second
+const KEEP = 60e3, SILENT = 150e3, RATE = 40; // ms a lost player's place is kept, ms before a silent line is cut, messages a second
 
 export default {
   fetch(req, env) {
@@ -36,13 +36,17 @@ export class Room extends DurableObject {
     for (const ws of this.ctx.getWebSockets()) { const { id } = ws.deserializeAttachment(); if (id) this.send(ws, { ...m, you: id }); }
   }
   async webSocketMessage(ws, text) {
-    if (typeof text !== 'string' || text.length > 600) return;
+    if (typeof text !== 'string' || text.length > 2600) return;
     const { id } = ws.deserializeAttachment(), sec = Math.floor(Date.now() / 1000), r = this.rate.get(ws); if (r?.sec === sec) { if (++r.n > RATE) return; } else this.rate.set(ws, { sec, n: 1 });
     let m; try { m = JSON.parse(text); } catch { return; } if (!m || typeof m !== 'object') return;
     if (m.t === 'hi' && !id) return this.hello(ws, m);
     if (!id || !this.room) return;
     if (m.t === 'at' || m.t === 'me') { const p = cleanState(m.p); if (!p) return; const out = JSON.stringify({ t: m.t, id, p }); this.last.set(m.t + id, out); for (const o of this.ctx.getWebSockets()) if (o !== ws && o.deserializeAttachment().id) this.send(o, out); return; }
+    if (m.t === 'cars') { const c = cleanCars(m.c); if (!c) return; const out = JSON.stringify({ t: 'cars', id, run: +m.run || 0, c }); for (const o of this.ctx.getWebSockets()) if (o !== ws && o.deserializeAttachment().id) this.send(o, out); return; }
     const me = this.room.players.find(p => p.id === id); if (!me) return;
+    if (m.t === 'swap') { // the driver gives the bus to someone riding in it, and takes that person's place
+      const to = this.room.players.find(p => p.id === m.id); if (!to || to.left || me.ride || to.ride?.bus !== id) return; me.ride = { bus: to.id, seat: to.ride.seat }; to.ride = null; for (const p of this.room.players) if (p !== me && p.ride?.bus === id) p.ride.bus = to.id; return this.save();
+    }
     if (m.t === 'ride' && cleanRide(m.bus, m.seat)) { // one person to a place; the driver may close the bus to riders
       const host = this.room.players.find(p => p.id === m.bus), all = this.room.players; if (m.bus && (!host || host === me || host.ride || host.shut && me.ride?.bus !== m.bus)) return this.send(ws, { t: 'deny', why: host?.shut ? 'shut' : 'gone' });
       if (m.bus && m.seat >= 0 && all.some(p => p !== me && p.ride?.bus === m.bus && p.ride.seat === m.seat)) return this.send(ws, { t: 'deny', why: m.seat ? 'seat' : 'crew' });
@@ -51,7 +55,7 @@ export class Room extends DurableObject {
     if (m.t === 'open') { me.shut = !m.yes; return this.save(); }
     if (m.t === 'off') { const p = this.room.players.find(q => q.id === m.id && q.ride?.bus === id); if (p) { p.ride = null; return this.save(); } return; }
     if (m.t === 'say' && SAY.includes(m.k)) { // between a driver and the people in that bus
-      const out = JSON.stringify({ t: 'say', from: id, k: m.k, v: Array.isArray(m.v) ? m.v.slice(0, 8).map(x => +x || 0) : [] }); for (const o of this.ctx.getWebSockets()) { const to = o.deserializeAttachment().id, q = to && this.room.players.find(p => p.id === to); if (q && q !== me && (me.ride ? me.ride.bus === to : q.ride?.bus === id)) this.send(o, out); } return;
+      const out = JSON.stringify({ t: 'say', from: id, k: m.k, v: Array.isArray(m.v) ? m.v.slice(0, 40).map(x => +x || 0) : [] }); for (const o of this.ctx.getWebSockets()) { const to = o.deserializeAttachment().id, q = to && this.room.players.find(p => p.id === to); if (q && q !== me && (me.ride ? me.ride.bus === to : q.ride?.bus === id)) this.send(o, out); } return;
     }
     if (id !== this.leader) return; // the rest is for the room leader
     if (m.t === 'go') { const route = cleanRoute(m.route); if (route) { Object.assign(this.room, { route, run: this.room.run + 1 }); for (const p of this.room.players) p.ride = null; this.last.clear(); await this.save(); } }
