@@ -19,7 +19,7 @@ export function zoomAt(v, f, px, py, w, h) {
 export const fitView = ([l, t, r, b], w, h, room = 1.6) => clampView({ x: (l + r) / 2, y: (t + b) / 2, k: Math.min(w / Math.max(r - l, .7), h / Math.max(b - t, .7)) / room / scaleOf(1, w, h) }, w, h);
 
 // Ground outside the state while (or if) the shaded picture is not there, and past its edge. A rough coast is enough: the state covers the rest.
-const SEA = 'M-900 90L-100 98L-26 65L-20 20L-5-14L6-14L3 28L10 70L22 118L20 165L30 200L40 212L40 232L40 290L52 345L57 385L66 413L78 440L82 462L105 511L152 644L200 900L-900 900Z';
+const SEA = 'M-900 90L-100 98L-26 65L-20 20L-5-14L6-14L3 28L10 70L22 118L20 165L30 200L40 212L40 232L40 290L52 345L57 385L66 413L78 440L82 462L105 511L152 644L200 900L-900 900ZM502 900L502 567L498 476L530 455L574 413L647 357L713 308L878 161L1500 -200L1500 900Z';
 
 export function stateMap(canvas, { routes, onRoute, onView }) {
   const ctx = canvas.getContext('2d'), land = new Path2D(OUTLINE), sea = new Path2D(SEA), still = matchMedia('(prefers-reduced-motion:reduce)');
@@ -119,7 +119,7 @@ export function stateMap(canvas, { routes, onRoute, onView }) {
     if (double) return zoom(2, px, py); if (!got) return;
     if (got.route) return onRoute(got.route);
     const g = got.group; if (new Set(g.pins.map(p => p.name)).size === 1 || g.ids.length === 1) return onRoute(prefer(g.ids, routes));
-    const xs = g.pins.map(p => p.ux), ys = g.pins.map(p => p.uy), to = fitView([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], w, h);
+    const xs = g.pins.map(p => p.ux), ys = g.pins.map(p => p.uy), to = show([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], 1.6);
     while (to.k < MAX && clusters(g.pins.map(p => ({ ...p, x: p.ux * scaleOf(to.k, w, h), y: p.uy * scaleOf(to.k, w, h) })), 30).length < 2) to.k *= 1.15;
     glide(clampView(to, w, h));
   };
