@@ -15,6 +15,8 @@ import { Figure, LOOKS, lookFor } from './person.js';
 import { SEATS, WHEEL } from './seats.js';
 import { Conductor } from './conductor.js';
 import { Stands } from './stand.js';
+import { Chat } from './chat.js';
+import { Voice } from './voice.js';
 
 // tools/shot.mjs opens the game with ?shot={...} to get the same picture every time.
 const SHOT = import.meta.env.DEV && JSON.parse(new URLSearchParams(location.search).get('shot')); if (SHOT) Math.random = rng(1);
@@ -127,9 +129,12 @@ function start(dir, slot = 0, near = 0) {
   auto = false; arrived = 0; Object.assign(input, { throttle: 0, brake: 0, steer: 0 }); world.update(bus.x, bus.z, 1500); snap = true;
 }
 // Friends' room: the leader's choice of road and sky starts the same drive for everyone
-const party = new Party(scene, { tell: t => say(t, 3), ride: rode, wheel: takeWheel, give: () => duty.give(), say: said, sky: q => { if (q.time !== time || q.rain !== rain) { rain = q.rain; setTime(q.time); } },
-  end: () => { if (traffic) { traffic.friends = []; traffic.keep = 0; } if (duty) duty.hold = ''; if (foot?.inside) foot = null; crew.clear(); },
+const party = new Party(scene, { tell: t => say(t, 3), ride: rode, chat: m => chat.add(m), voice: b => voice.hear(b), wheel: takeWheel, give: () => duty.give(), say: said, sky: q => { if (q.time !== time || q.rain !== rain) { rain = q.rain; setTime(q.time); } },
+  end: () => { if (traffic) { traffic.friends = []; traffic.keep = 0; } if (duty) duty.hold = ''; if (foot?.inside) foot = null; crew.clear(); chat.clear(); voice.stop(); voiceKey(); },
   start: async r => { const mine = party.run; party.note('Loading the road…'); try { await Promise.all([ready, load(r.map), new Promise(ok => setTimeout(ok, 300))]); if (!party.live || party.run !== mine) return; route = r.map; map = new RouteMap(data[route].json, data[route].heights, r.dir === 'down'); party.begin(map); start(r.dir, party.slot, party.ahead()); party.panel(); show(true); } catch (e) { party.note('Could not load the road. Leave the room and join again.'); throw e; } } });
+const chat = new Chat(party, () => !!foot || !bus || Math.abs(bus.v) < .3), voice = new Voice(party, t => { say(t, 4); party.note(t); });
+function voiceKey() { $('voice').textContent = `Voice: ${voice.on ? 'on' : 'off'}`; $('voice').setAttribute('aria-pressed', voice.on); $('voicenote').hidden = !voice.on; }
+$('voice').onclick = async () => { const t = voice.toggle(); voiceKey(); await t; voiceKey(); };
 const skyLocked = () => party.live && !party.lead;
 // Phones: full screen and sideways. Must be called straight from a tap. iPhones refuse both, so #turn asks the player instead.
 const touch = matchMedia('(pointer:coarse)'), upright = matchMedia('(pointer:coarse) and (orientation:portrait)');
@@ -142,6 +147,7 @@ function press(k, byCrew = false) {
   if (k === 'Escape' || k === 'KeyM') return show(!running);
   if (!running) return;
   if (crew.busy && /^Digit[123]$/.test(k)) return crew.pick(+k[5] - 1);
+  if (k === 'KeyI' || k === 'Enter') { keys.clear(); return chat.show(!chat.open, k === 'Enter'); }
   if (k === 'KeyJ') { if (!party.host) return say(party.live ? 'Get in a friend’s bus to be the conductor' : 'The conductor rings the bell'); return party.ride?.seat === 0 ? party.say('bell') : party.ask(party.aboard, 0); }
   if (party.host && !byCrew) { if (k === 'KeyT') return party.ride?.seat === 0 ? party.say('door') : say('The driver or conductor opens the door'); if (/^(Key[LK]|Comma|Period)$/.test(k)) return say('Only the driver can do that'); }
   if (k === 'KeyC') { cam = (cam + 1) % CAMS.length; snap = true; say(CAMS[cam] + ' camera', 1); }
@@ -272,6 +278,7 @@ const near5 = n => Math.round(n / 5) * 5 + ' m', PAIR = { close: (n, g) => `too 
 const friends = () => { if (party.convoy && party.pair && !party.host) { const q = party.pair; return `Convoy ${party.convoy.keeping}%: ${PAIR[q.word](party.name(q.ahead ?? q.behind), q.gap, q.behind)}`; } if (party.host) return `With ${party.host.name}${party.ride?.seat === 0 ? ', you are the conductor' : ''}`; const mates = party.riders(party.room?.you).map(p => p.name + (p.ride.seat ? '' : ' (conductor)')); if (mates.length) return `With you: ${mates.join(', ')}`; const n = party.list.find(c => !c.rides), far = n && (n.far > 950 ? (n.far / 1000).toFixed(1) + ' km' : Math.round(n.far / 10) * 10 + ' m'); return n ? `${n.q.name}: ${far} ${n.s > bus.s ? 'ahead' : 'behind'}` : `Room ${party.link.code}: no friends here yet`; };
 function hud() {
   const bus = seen(), h = party.host, D = h ? { stop: duty.stops[party.news?.i ?? 0], now: party.news?.now ?? 0, aboard: party.news?.aboard ?? 0 } : duty, next = D.stop, left = Math.max(0, h ? party.news?.i ? duty.gap.call({ stop: next }, h) : 0 : duty.gap(bus)), set = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; };
+  $('hud').classList.toggle('mic', voice.on); set('talking', voice.held ? 'You are talking' : voice.talking.map(id => party.name(id)).join(', ')); if (chat.open && !chat.mayType()) $('write').hidden = true;
   set('place', `${next.mr} ${next.name}`); set('friends', party.live ? friends() : ''); set('dist', left > 950 ? (left / 1000).toFixed(1) + ' km' : Math.round(left / 5) * 5 + ' m');
   set('duty', `${clockText(D.now)} · due ${clockText(next.due)} · ${D.aboard} aboard`); $('duty').classList.toggle('late', D.now > next.due + 60);
   set('speed', String(Math.round(Math.abs(bus.v) * 3.6))); set('gear', bus.gear < 0 ? 'R' : bus.gear + (bus.auto ? 'A' : '')); set('rpm', Math.round(bus.rpm / 50) * 50 + ' rpm'); set('grade', Math.round(bus.grade * 100) + '%');
@@ -301,12 +308,12 @@ let last = performance.now();
 function frame(now) {
   if (!running && now - last < 120) return; // behind the menu a few pictures a second are enough: saves battery
   const real = (now - last) / 1000, dt = Math.min(.05, Math.max(.001, real)); last = now; const live = running && !upright.matches; // wait while the phone is being turned
-  if (live) { slow = real > 1 / 32 && real < .5 ? slow + 1 : Math.max(0, slow - 1); if (slow > 90 && level && !chosen) { slow = 0; setLevel(0); } // the player did not ask for more, so drop the extras first
+  party.walking = !!foot && !foot.inside; voice.talk(live && held('KeyY')); if (live) { slow = real > 1 / 32 && real < .5 ? slow + 1 : Math.max(0, slow - 1); if (slow > 90 && level && !chosen) { slow = 0; setLevel(0); } // the player did not ask for more, so drop the extras first
     else if (slow > 90 && ratio > .65) { ratio = Math.max(.65, ratio * .8); slow = 0; resize(); } drive(dt); hud(); }
   clock += live ? dt : 0; const state = { ...ctl, night: time === 2, brake: bus.parked ? 0 : input.brake, throttle: input.throttle, horn: live && !foot && (held('KeyH') || honk), rain: rain && !map.depth(seen().s), near: traffic.near, inside: cab() || indoors() };
   party.tell(bus, ctl, { brake: state.brake, horn: state.horn, aboard: duty.aboard, away: !live, out: !!foot }); party.sync(dt, bus, model, low ? 2 : 4, clock + now / 1000);
   const at = seen(), h = party.host; if (h) Object.assign(state, { door: !!(h.flags & 1), lights: h.flags & 4 ? 2 : h.flags & 2 ? 1 : 0, signal: h.flags & 8 ? 1 : h.flags & 16 ? -1 : 0, brake: h.flags & 32 ? .5 : 0, horn: !!(h.flags & 64), throttle: h.accel > .1 ? .6 : 0 });
-  fleet.sync(party.live ? [...party.drawn.filter(c => !c.near), ...traffic.all.filter(c => Math.hypot(c.x - at.x, c.z - at.z) < 750)] : traffic.all, time); model.setPeople(h ? h.aboard : duty.aboard, party.live ? party.taken(h ? party.aboard : party.room.you) : []); model.setNear(state.inside || !!foot); state.blink = model.sync(at, state, live ? dt : .001, clock); me(dt, live); if (live) sound?.update(at, state);
+  fleet.sync(party.live ? [...party.drawn.filter(c => !c.near), ...traffic.all.filter(c => Math.hypot(c.x - at.x, c.z - at.z) < 750)] : traffic.all, time); model.setPeople(h ? h.aboard : duty.aboard, party.live ? party.taken(h ? party.aboard : party.room.you) : []); model.setNear(state.inside || !!foot); state.blink = model.sync(at, state, live ? dt : .001, clock); me(dt, live); voice.update(camera, state.rain); if (live) sound?.update(at, state);
   stands.step(live ? dt : .001, at.x, at.z, low ? 4 : 8, foot); world.update(at.x, at.z, 5, map.depth(at.s) > 900); view(dt); if (cab() && (!low || ++skip % 3 === 0)) model.renderMirror(renderer, scene, camera); draw(dt);
 }
 function draw(dt) {

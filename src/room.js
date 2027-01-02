@@ -32,12 +32,13 @@ export class Peer {
 export class Link {
   constructor(base, code, hello, on) { Object.assign(this, { url: `${base}/room/${code}`, code, hello, on, tries: 0, done: false }); this.open(); this.beat = setInterval(() => this.check(), 10e3); }
   open() {
-    clearTimeout(this.again); const ws = this.ws = new WebSocket(this.url), mine = f => e => { if (this.ws === ws && !this.done) f(e); }; this.heard = clock();
+    clearTimeout(this.again); const ws = this.ws = new WebSocket(this.url); ws.binaryType = 'arraybuffer'; const mine = f => e => { if (this.ws === ws && !this.done) f(e); }; this.heard = clock();
     ws.onopen = mine(() => ws.send(JSON.stringify({ t: 'hi', ...this.hello })));
-    ws.onmessage = mine(e => { this.heard = clock(); if (e.data === 'pong') return; const m = JSON.parse(e.data); if (m.t === 'room') { this.tries = 0; this.hello.make = false; } if (m.t === 'no') return this.end(m.why); this.on[m.t]?.(m); });
+    ws.onmessage = mine(e => { this.heard = clock(); if (e.data === 'pong') return; if (e.data instanceof ArrayBuffer) return this.on.voice?.(e.data); const m = JSON.parse(e.data); if (m.t === 'room') { this.tries = 0; this.hello.make = false; } if (m.t === 'no') return this.end(m.why); this.on[m.t]?.(m); });
     ws.onclose = mine(e => { if (e.code === 4001) return this.end('moved'); if (this.tries > 7) return this.end('lost'); this.on.lost?.(); this.again = setTimeout(() => this.open(), Math.min(10e3, 500 * 2 ** this.tries++)); });
   }
   check() { if (clock() - this.heard > 30e3 && this.ws.readyState !== 0) { const old = this.ws; this.on.lost?.(); this.open(); old.close(); } else if (this.ws.readyState === 1) this.ws.send('ping'); }
   send(m) { if (this.ws.readyState === 1 && this.ws.bufferedAmount < 4000) { this.ws.send(JSON.stringify(m)); return true; } return false; }
+  raw(bytes) { if (this.ws.readyState === 1 && this.ws.bufferedAmount < 4000) this.ws.send(bytes); }
   end(why) { this.done = true; clearInterval(this.beat); clearTimeout(this.again); this.ws.close(4002); this.on.end?.(why); }
 }
