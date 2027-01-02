@@ -17,15 +17,22 @@ jobs:
       matrix:
         part: [quick, traffic, shared, room, visit]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 26
           cache: npm
       - run: npm ci
-      - if: matrix.part == 'quick'
-        run: node --test $(ls src/*.test.js | grep -vE '(traffic|shared|room)\.test\.js')
-      - if: contains(fromJSON('["traffic","shared","room"]'), matrix.part)
-        run: node --test src/${{ matrix.part }}.test.js
-      - if: matrix.part == 'visit'
-        run: npm run build && node tools/visit.mjs
+      - if: matrix.part == 'room' || matrix.part == 'visit'
+        run: npm run build
+      - name: test
+        run: |
+          set -o pipefail
+          case ${{ matrix.part }} in
+            quick) node --test $(ls src/*.test.js | grep -vE '(traffic|shared|room)\.test\.js') ;;
+            visit) node tools/visit.mjs ;;
+            *) node --test src/${{ matrix.part }}.test.js ;;
+          esac 2>&1 | tee out.txt
+      - name: say why
+        if: failure()
+        run: echo "::error::$(grep -vE '✔|^ℹ' out.txt | tail -n 40 | cut -c1-300 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')"

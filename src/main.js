@@ -28,7 +28,7 @@ import { Voice } from './voice.js';
 const SHOT = import.meta.env.DEV && JSON.parse(new URLSearchParams(location.search).get('shot')); if (SHOT) Math.random = rng(1);
 const $ = id => document.getElementById(id); picker($('pick'));
 const base = import.meta.env.BASE_URL + 'map/';
-const fetchOk = async u => { const r = await fetch(u); if (!r.ok) throw new Error(`${u}: HTTP ${r.status}`); return r; };
+const fetchOk = async u => { const r = await fetch(u, { signal: AbortSignal.timeout(120e3) }); if (!r.ok) throw new Error(`${u}: HTTP ${r.status}`); return r; };
 const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: true, powerPreference: 'high-performance' });
 renderer.shadowMap.enabled = true; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15;
 const scene = new THREE.Scene(), HAZE = '#c3d0d2'; scene.background = new THREE.Color(HAZE); scene.fog = new THREE.Fog(HAZE, 250, 1850);
@@ -165,7 +165,8 @@ for (const b of document.querySelectorAll('[data-go]')) b.onclick = () => page(b
 function hush(yes) { muted = yes; $('soundkey').textContent = `Sound: ${muted ? 'off' : 'on'}`; $('soundkey').setAttribute('aria-pressed', !muted); sound?.ctx[muted || !running ? 'suspend' : 'resume'](); }
 $('soundkey').onclick = () => hush(!muted);
 function press(k, byCrew = false) {
-  if (k === 'Escape' && !running && $('loading').hidden && $('menu').dataset.page !== 'home') return page('home');
+  if (k === 'Escape' && !$('loading').hidden) return $('back').click();
+  if (k === 'Escape' && !running && $('menu').dataset.page !== 'home') return page('home');
   if (!bus || !$('loading').hidden) return; if (photo && k !== 'KeyZ' && k !== 'Escape') return; if (k === 'KeyZ' && running || photo) return shoot(!photo);
   if (k === 'Escape' || k === 'KeyM') return show(!running);
   if (!running) return;
@@ -213,17 +214,17 @@ const pause = ms => new Promise(ok => setTimeout(ok, ms)); let entering = 0, war
 function stage(text, part) { $('stage').textContent = text; $('way').style.setProperty('--part', part); }
 async function enter(to, dir, begin, wanted = () => true) {
   const me = ++entering, mine = () => me === entering, r = ROUTES.find(q => q.id === to), k = dir === 'up' ? 0 : 1; let part = .03, failed = false;
-  $('bound').replaceChildren(r.mr, Object.assign(document.createElement('span'), { textContent: r.name })); $('leg').textContent = `${r.ends[k][0]} to ${r.ends[1 - k][0]}, ${r.km} km`; $('tip').textContent = TIPS[Math.random() * TIPS.length | 0]; $('back').hidden = true; if (running) show(false); $('loading').hidden = false; stage(model ? 'Loading the road…' : 'Fetching the bus and the road…', part);
+  $('bound').replaceChildren(r.mr, Object.assign(document.createElement('span'), { textContent: r.name })); $('leg').textContent = `${r.ends[k][0]} to ${r.ends[1 - k][0]}, ${r.km} km`; $('tip').textContent = TIPS[Math.random() * TIPS.length | 0]; if (running) show(false); $('loading').hidden = false; stage(model ? 'Loading the road…' : 'Fetching the bus and the road…', part);
   const got = p => p.then(() => { if (mine()) stage($('stage').textContent, part += .2); });
   try {
     await Promise.all([got(engine()), got(load(to)), pause(300)]); if (!mine() || !wanted()) return;
     renderer.setAnimationLoop(null); stage('Building the road…', .45); await pause(60); if (!mine() || !wanted()) return; begin(); dress(); stage(warmed ? 'Painting the bus…' : 'Painting the bus… the first time takes longest', .55); await pause(60); await model.warm(renderer, scene, camera);
     if (!warmed) { warmed = true; await Promise.race([model.warmRest(renderer, scene, camera, q => mine() && !$('loading').hidden && stage('Fixing the mirrors and lamps…', .65 + q * .3)).catch(console.error), pause(6000)]); } // on a slow device the rest is finished during the drive
     if (!mine() || !wanted()) return; stage('Starting the engine…', 1); await pause(60); last = 0; frame(performance.now()); await pause(60); if (mine() && wanted()) show(true);
-  } catch (e) { failed = mine(); if (failed) { stage('Could not load the game. Check your connection, then try again.', 0); $('back').hidden = false; } console.error(e); }
+  } catch (e) { failed = mine(); if (failed) { stage('Could not load the game. Check your connection, then try again.', 0); } console.error(e); }
   finally { if (mine()) { if (!failed) $('loading').hidden = true; if (model && world) renderer.setAnimationLoop(frame); } }
 }
-$('back').onclick = () => { $('loading').hidden = true; if (party.live) party.note('Could not load the road. Leave the room and join again.'); };
+$('back').onclick = () => { entering++; $('loading').hidden = true; if (model && world) renderer.setAnimationLoop(frame); if (party.live) party.note('The road is not loaded. Leave the room and join again.'); };
 // Menu: the duty of the day and the driver card
 function menu() {
   const d = daily(), r = ROUTES.find(q => q.id === d.map), k = d.dir === 'up' ? 0 : 1, mine = career.c.days[d.day]; $('daily').replaceChildren(`आजची ड्युटी: ${r.name}, ${r.ends[k][0]} to ${r.ends[1 - k][0]}`, Object.assign(document.createElement('small'), { textContent: `${TIMES[d.time].name}${d.rain ? ', rain' : ''}. Same road, weather and traffic for everyone today. ${mine === undefined ? '+50 points' : `Your best: ${mine} / 100`}` }));

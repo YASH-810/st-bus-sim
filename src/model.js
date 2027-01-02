@@ -246,7 +246,9 @@ export async function loadBus(url) {
     async warm(renderer, scene, camera) { lamps(false); root.updateMatrixWorld(true); await renderer.compileAsync(scene, camera); },
     // One shader at a time: a long queue would hold up anything new that the game needs meanwhile.
     async warmRest(renderer, scene, camera, step) {
-      let done = 0; const build = async (on, rt) => { const seen = new Set(), list = []; scene.traverse(o => { const k = o.material && !o.isSprite && [o.material].flat().map(m => m.uuid) + !!o.isInstancedMesh + !!o.isSkinnedMesh + !!o.receiveShadow; if (k && !seen.has(k)) { seen.add(k); list.push(o); } });
+      // Lamps change only the shaders that use light. Any other material would stay on its unfinished copy, and the next picture would wait for it.
+      const lit = o => [o.material].flat().some(m => m.lights || m.isMeshLambertMaterial || m.isMeshPhongMaterial || m.isMeshStandardMaterial);
+      let done = 0; const build = async (on, rt) => { const seen = new Set(), list = []; scene.traverse(o => { const k = o.material && !o.isSprite && [o.material].flat().map(m => m.uuid) + !!o.isInstancedMesh + !!o.isSkinnedMesh + !!o.receiveShadow; if (k && !seen.has(k) && (!on || lit(o))) { seen.add(k); list.push(o); } });
         for (const [i, o] of list.entries()) { step?.((done + (i + 1) / list.length) / 3); const was = beam.visible; lamps(on); renderer.setRenderTarget(rt); const ready = renderer.compileAsync(o, camera, scene); renderer.setRenderTarget(null); lamps(was); await ready; } done++; };
       await build(false, mirrors[0].rt); mirrorsReady = true; await build(true, null); await build(true, mirrors[0].rt); return true;
     },
