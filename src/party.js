@@ -62,7 +62,7 @@ export class Party {
     if (!fresh && was && !mine && m.players.find(p => p.id === was.bus)?.ride?.bus === m.you) this.on.wheel(); // the driver gave me the bus
     else if (!fresh && mine && mine.bus !== this.aboard) this.aboard = mine.bus; if (!fresh && (mine || this.aboard) && JSON.stringify(mine) !== JSON.stringify(was)) this.on.ride(mine, was);
     if (before && before.leader !== m.leader && this.lead) this.on.tell('You are the room leader now');
-    if (!before) history.replaceState(null, '', `?room=${this.link.code}`); this.panel(); this.on.sky(m.sky);
+    if (!before) outer.history.replaceState(null, '', `?room=${this.link.code}`); this.panel(); this.on.sky(m.sky);
     if (fresh) { this.run = m.run; this.aboard = 0; this.host = null; for (const id of [...this.peers.keys()]) this.forget(id); this.on.start(m.route); }
   }
   hear({ id, p }) { if (p[13] !== this.run || !this.map) { (this.early ??= new Map()).set(id, p); return; } let q = this.peers.get(id); if (!q) this.peers.set(id, q = Object.assign(new Peer(this.map), { apart: false, still: 0 })); q.push(p); }
@@ -74,7 +74,7 @@ export class Party {
   mute(id, yes = !this.muted.has(id)) { this.muted[yes ? 'add' : 'delete'](id); this.panel(); }
   forget(id) { const q = this.peers.get(id); this.peers.delete(id); this.souls.delete(id); this.figures.get(id)?.dispose(); this.figures.delete(id); if (q?.tag) { this.scene.remove(q.tag); q.tag.material.map.dispose(); q.tag.material.dispose(); } }
   end(why) {
-    for (const id of [...this.peers.keys()]) this.forget(id); for (const r of this.rigs) r.root.visible = false; if (why !== 'left' && this.room) this.on.tell(WHY[why] ?? 'You left the room'); this.room = null; this.convoy = this.pair = null; this.list = []; this.drawn = []; this.aboard = 0; this.host = null; this.early = null; this.muted.clear(); this.run = -1; history.replaceState(null, '', location.pathname);
+    for (const id of [...this.peers.keys()]) this.forget(id); for (const r of this.rigs) r.root.visible = false; if (why !== 'left' && this.room) this.on.tell(WHY[why] ?? 'You left the room'); this.room = null; this.convoy = this.pair = null; this.list = []; this.drawn = []; this.aboard = 0; this.host = null; this.early = null; this.muted.clear(); this.run = -1; outer.history.replaceState(null, '', location.pathname);
     $('make').disabled = $('join').disabled = false; this.note(why === 'left' ? '' : WHY[why] ?? 'The room could not be opened. Try again.'); this.panel(); this.on.end();
   }
   async share() {

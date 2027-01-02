@@ -9,6 +9,17 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<script>
+// Phones always show the game sideways. This page then holds only a frame with the game in it, and turns the frame while the phone is upright,
+// so the game itself never knows. `outer` is the page that can go full screen.
+outer = name === 'game' && parent !== self ? parent : self;
+if (self === top && matchMedia('(pointer:coarse)').matches) document.write(`<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#14201f;touch-action:none}
+iframe{position:fixed;border:0;top:0;left:env(safe-area-inset-left);width:calc(100% - env(safe-area-inset-left) - env(safe-area-inset-right));height:100%}
+@media (orientation:portrait){iframe{top:env(safe-area-inset-top);left:100%;width:calc(100vh - env(safe-area-inset-top) - env(safe-area-inset-bottom));width:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));height:100vw;transform:rotate(90deg);transform-origin:0 0}}
+</style><iframe name="game" title="Ghat Duty" allow="fullscreen; microphone; autoplay; web-share; clipboard-write" allowfullscreen src="${location.pathname + (location.search ? location.search + '&' : '?') + 'f=1'}" onload="this.contentWindow.focus()"></iframe><plaintext hidden>`);
+</script>
+<!--app-->
 <link rel="stylesheet" href="/src/style.css">
 <canvas id="view"></canvas>
 <div id="hud" hidden>
@@ -38,7 +49,7 @@
 <section id="loading" aria-label="Loading" hidden>
   <h2 id="bound"></h2><p id="leg"></p>
   <div id="way"><svg viewBox="0 0 64 30" width="64" aria-hidden="true"><path d="M3 4h54q4 0 4 5v14H3z" fill="#c8281e"/><path d="M3 15h58v3H3z" fill="#ffc93c"/><path d="M7 7h9v6H7zm12 0h9v6h-9zm12 0h9v6h-9zm12 0h7v6h-7zm10 0h4l3 6h-7z" fill="#cfe3ea"/><g fill="#1b1d1e" stroke="#8d9292" stroke-width="1.5"><circle cx="15" cy="24" r="4.5"/><circle cx="49" cy="24" r="4.5"/></g></svg></div>
-  <p id="stage" role="status"></p><p id="tip"></p><button id="back" type="button" hidden>Back to the menu</button>
+  <p id="stage" role="status"></p><p id="tip"></p><button id="back" type="button">Back to the menu</button>
 </section>
 <main id="menu" class="fresh" data-page="home">
   <h1 data-on="home">घाट ड्युटी <span>Ghat Duty</span></h1>
@@ -49,6 +60,7 @@
     <button type="button" data-go="multi">मित्रांसोबत <span>Multiplayer</span></button>
     <button type="button" data-go="settings">सेटिंग्ज <span>Settings</span></button>
     <button type="button" data-go="help">मदत <span>Help and controls</span></button>
+    <button type="button" id="full" hidden>पूर्ण स्क्रीन <span>Full screen</span></button>
   </div>
   <header id="top" data-on="solo multi settings help"><button type="button" data-go="home">← Back</button><h2 id="pagename"></h2></header>
   <section id="party" data-on="multi" aria-label="Drive with friends">
